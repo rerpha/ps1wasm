@@ -471,3 +471,19 @@ fn hblank_is_an_interval_outside_the_display_range() {
     let frac = inside as f64 / total as f64;
     assert!((frac - 853.0 / 3413.0).abs() < 0.02, "hblank fraction {}", frac);
 }
+
+#[test]
+fn refresh_rate_matches_frames_produced() {
+    for (gp1_08, want) in [(0x0800_0001u32, 59.29), (0x0800_0009, 49.76)] {
+        let (mut g, mut irq) = gpu();
+        g.gp1(gp1_08, &mut irq);
+        assert!((g.refresh_hz() - want).abs() < 0.01, "{:#x}: {}", gp1_08, g.refresh_hz());
+        // 10 emulated seconds of CPU cycles produce refresh_hz * 10 frames
+        let f0 = g.frame_count;
+        for _ in 0..33_868_800 / 1000 * 10 {
+            g.tick(1000, &mut irq);
+        }
+        let frames = (g.frame_count - f0) as f64;
+        assert!((frames - g.refresh_hz() * 10.0).abs() <= 1.0, "{} frames in 10 s at {} Hz", frames, g.refresh_hz());
+    }
+}

@@ -235,8 +235,7 @@ impl App {
         }
         let pad = self.keys | self.touch | self.poll_gamepads();
         self.psx.set_buttons(0, pad);
-        let hz = if self.psx.bus.gpu.pal { 50.0 } else { 59.29 };
-        let frame_ms = 1000.0 / hz;
+        let frame_ms = 1000.0 / self.psx.bus.gpu.refresh_hz();
         self.acc += dt;
         let budget = if self.fast { 4 } else { 3 };
         let mut n = 0;
@@ -359,6 +358,7 @@ impl App {
                     let r = if self.bios.is_some() { self.psx.load_exe_after_bios(&exe) } else { self.psx.load_exe_now(&exe) };
                     if let Err(e) = r {
                         toast(&format!("Can't run EXE: {}", e), "bad");
+                        self.game = Some((Loaded::Exe(exe, name.clone()), name)); // still selected
                         return;
                     }
                     // keep the EXE so Reset can restart it

@@ -1084,6 +1084,11 @@ impl Gpu {
     }
 
     // ---------------------------------------------------------------- timing
+    /// Frames per second for the current video mode (video clock is the CPU
+    /// clock * 11/7): ~59.29 NTSC, ~49.76 PAL.
+    pub fn refresh_hz(&self) -> f64 {
+        33_868_800.0 * 11.0 / 7.0 / (self.lines_per_frame() * self.clocks_per_line()) as f64
+    }
     pub fn lines_per_frame(&self) -> u32 {
         if self.pal { 314 } else { 263 }
     }

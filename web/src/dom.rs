@@ -39,6 +39,14 @@ pub(crate) fn on<F: FnMut(Event) + 'static>(target: &web_sys::EventTarget, ev: &
     target.add_event_listener_with_callback(ev, c.as_ref().unchecked_ref()).unwrap();
     c.forget();
 }
+/// Like `on`, but allowed to `prevent_default` touch events (non-passive).
+pub(crate) fn on_active<F: FnMut(Event) + 'static>(target: &web_sys::EventTarget, ev: &str, f: F) {
+    let c = Closure::<dyn FnMut(Event)>::new(f);
+    let opts = web_sys::AddEventListenerOptions::new();
+    opts.set_passive(false);
+    target.add_event_listener_with_callback_and_add_event_listener_options(ev, c.as_ref().unchecked_ref(), &opts).unwrap();
+    c.forget();
+}
 pub(crate) fn on_id<F: FnMut(Event) + 'static>(id: &str, ev: &str, f: F) {
     on(&el(id), ev, f);
 }

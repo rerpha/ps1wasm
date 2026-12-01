@@ -13,8 +13,10 @@
     --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --radius: 12px;
   }
   * { box-sizing: border-box; }
-  /* no double-tap zoom (taps are game input on phones) */
-  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+  /* no double-tap zoom (taps are game input on phones); set on every
+     element because iOS doesn't reliably take it from an ancestor */
+  html { -webkit-text-size-adjust: 100%; }
+  *, *::before, *::after { touch-action: manipulation; }
   body { margin: 0; background: radial-gradient(1200px 600px at 50% -200px, #18233b, var(--bg)); color: var(--text);
          font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
   button, select, input { font: inherit; color: inherit; }

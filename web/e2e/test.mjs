@@ -255,7 +255,12 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
     return c.top >= w.top && c.bottom <= w.bottom;
   });
   check(fit, 'phone: start card fits, not clipped');
-  check(await m.evaluate(() => getComputedStyle(document.documentElement).touchAction) === 'manipulation', 'phone: no double-tap zoom');
+  check(await m.evaluate(() => getComputedStyle(document.querySelector('#city-btn')).touchAction) === 'manipulation', 'phone: no double-tap zoom (touch-action)');
+  // a quick second tap is swallowed (iOS zooms on it despite touch-action)
+  await m.evaluate(() => { window.__taps = []; window.addEventListener('touchend', e => window.__taps.push(e.defaultPrevented)); });
+  await m.tap('.card h1');
+  await m.tap('.card h1');
+  check(JSON.stringify(await m.evaluate(() => window.__taps)) === '[false,true]', 'phone: quick second tap swallowed');
   await m.click('#demo-btn');
   await m.waitForTimeout(1500);
   check(await mvis('#touch'), 'phone: touch controls shown automatically while running');
