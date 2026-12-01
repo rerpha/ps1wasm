@@ -361,7 +361,9 @@ impl Spu {
 
     // ------------------------------------------------------------- RAM transfers
     fn check_irq(&mut self, addr: u32, len: u32, irq: &mut Irq) {
-        if self.cnt & 0x40 != 0 && !self.irq_flag && self.irq_addr >= addr && self.irq_addr < addr + len {
+        // offset into the accessed range, wrapping around the end of SPU RAM
+        let off = self.irq_addr.wrapping_sub(addr) & (SPU_RAM_SIZE as u32 - 1);
+        if self.cnt & 0x40 != 0 && !self.irq_flag && off < len {
             self.irq_flag = true;
             irq.request(Interrupt::Spu);
         }
@@ -399,8 +401,10 @@ impl Spu {
         let addr = self.voices[vi].addr & (SPU_RAM_SIZE as u32 - 1) & !7;
         self.check_irq(addr, 16, irq);
         let a = addr as usize;
+        // a block at the very end of SPU RAM wraps to the start
+        let at = |i: usize| (a + i) & (SPU_RAM_SIZE - 1);
         let header = self.ram[a];
-        let flags = self.ram[a + 1];
+        let flags = self.ram[at(1)];
         let mut shift = (header & 0xF) as i32;
         if shift > 12 {
             shift = 9;
@@ -415,7 +419,7 @@ impl Spu {
         v.buf[0..3].copy_from_slice(&tail);
         let (mut old, mut older) = v.hist;
         for k in 0..28 {
-            let byte = self.ram[a + 2 + k / 2];
+            let byte = self.ram[at(2 + k / 2)];
             let nib = (byte >> ((k & 1) * 4)) & 0xF;
             let mut s = (((nib as i32) << 28) >> 16) >> shift;
             s += (old * ADPCM_POS[filter] + older * ADPCM_NEG[filter] + 32) >> 6;

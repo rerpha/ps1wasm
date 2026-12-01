@@ -209,8 +209,9 @@ impl Game {
         }
 
         // ---- player
+        // (input stays live while "PULL OVER!" shows: you can still escape)
         let mut inp = Input { throttle: 0, brake: 0, steer: 0, handbrake: pad.buttons & btn::CIRCLE != 0 };
-        if self.busted_timer == 0 {
+        {
             if pad.buttons & (btn::CROSS | btn::R2 | btn::UP) != 0 {
                 inp.throttle = 256;
             }

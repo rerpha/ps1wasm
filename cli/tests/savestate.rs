@@ -276,3 +276,18 @@ fn structural_mid_operation_moments() {
     assert!(p.bus.cdrom.has_unread_sector(), "never caught an unread sector");
     roundtrip(&mut p, "cd sector pending");
 }
+
+#[test]
+fn deterministic_3d_game_while_driving() {
+    // Neon Coast: GTE, linked-list GPU DMA, OTC, timers and pad polling
+    let exe = std::fs::read(ps1wasm_cli::testkit::host::repo("demos/neon-coast/neon-coast.exe")).unwrap();
+    let make = || {
+        let mut p = Psx::new();
+        p.load_exe_now(&exe).unwrap();
+        p.set_buttons(0, 1 << 3); // Start
+        frames(&mut p, 8);
+        p.set_buttons(0, (1 << 14) | (1 << 5)); // accelerate + steer
+        p
+    };
+    check("neon coast", &make, 60, 90);
+}

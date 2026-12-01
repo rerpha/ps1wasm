@@ -25,6 +25,8 @@ use crate::timers::Timers;
 pub const RAM_SIZE: usize = 2 * 1024 * 1024;
 pub const BIOS_SIZE: usize = 512 * 1024;
 pub const SCRATCH_SIZE: usize = 1024;
+/// Largest single DMA transfer actually performed (see run_dma).
+pub const MAX_DMA_WORDS: u32 = 1 << 22;
 pub const SYNC_INTERVAL: u32 = 128;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -188,11 +190,18 @@ impl Bus {
 
     /// Bring every device up to date with the CPU.
     pub fn sync(&mut self) {
-        let c = self.pending;
-        if c == 0 {
-            return;
-        }
+        let mut c = self.pending;
         self.pending = 0;
+        // long DMA stalls arrive as one huge step: hand it over in pieces so
+        // device timing maths stays in range
+        while c > 0 {
+            let n = c.min(1 << 22);
+            c -= n;
+            self.sync_step(n);
+        }
+    }
+
+    fn sync_step(&mut self, c: u32) {
         self.cycles += c as u64;
         let ev = self.gpu.tick(c, &mut self.irq);
         self.timers.tick(c, &ev, &mut self.irq);
@@ -403,7 +412,10 @@ impl Bus {
             }
             self.dma.ch[ch].madr = 0x00FF_FFFF;
         } else {
-            let words = c.transfer_words().unwrap_or(0);
+            // Block mode allows 0xFFFF x 0xFFFF words; anything beyond 8x RAM
+            // is a runaway program, not a transfer: cap it so the emulator
+            // (which moves DMA data at once) can't freeze for minutes.
+            let words = c.transfer_words().unwrap_or(0).min(MAX_DMA_WORDS);
             let step: u32 = if c.step_back() { 4u32.wrapping_neg() } else { 4 };
             let mut addr = c.madr & 0x1F_FFFC;
             for k in 0..words {
@@ -480,8 +492,11 @@ impl Bus {
             self.dma_hog = true;
             return;
         }
-        if stall > 0 {
-            self.add_cycles(stall as u32);
+        let mut rest = stall;
+        while rest > 0 {
+            let n = rest.min(1 << 22);
+            self.add_cycles(n as u32);
+            rest -= n;
         }
         let mut duration = duration;
         if ch == dma::GPU {

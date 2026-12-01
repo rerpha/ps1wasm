@@ -262,7 +262,8 @@ pub fn bios_description(data: &[u8]) -> String {
         return "OpenBIOS".into();
     }
     if let Some(i) = text.find("System ROM Version") {
-        let v: String = text[i + 19..].chars().take_while(|c| !c.is_control()).collect();
+        // (lossy text: don't slice at a fixed byte offset past the tag)
+        let v: String = text[i + "System ROM Version".len()..].chars().take_while(|c| !c.is_control()).collect();
         return format!("Sony BIOS {}", v.trim());
     }
     "BIOS".into()
@@ -275,7 +276,8 @@ pub enum Loaded {
 }
 
 fn ext(name: &str) -> String {
-    name.rsplit('.').next().unwrap_or("").to_ascii_lowercase()
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
 fn basename(path: &str) -> String {
@@ -333,6 +335,27 @@ pub fn load_files(mut files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bios_description_survives_garbage_after_the_version_tag() {
+        let mut d = vec![0u8; BIOS_SIZE];
+        d[0x100..0x112].copy_from_slice(b"System ROM Version");
+        d[0x112] = 0xFF; // invalid UTF-8 right after the tag
+        d[0x113..0x116].copy_from_slice(b"4.1");
+        assert!(bios_description(&d).starts_with("Sony BIOS"));
+        d[0x112] = b' ';
+        assert_eq!(bios_description(&d), "Sony BIOS 4.1");
+    }
+
+    #[test]
+    fn extension_needs_a_dot_in_the_file_name() {
+        assert_eq!(ext("game.BIN"), "bin");
+        assert_eq!(ext("exe"), "");
+        assert_eq!(ext("dir.v2/readme"), "");
+        // a file merely *named* "exe" isn't taken for an executable
+        let err = load_files(vec![("exe".into(), vec![0; 2048])]).err().unwrap();
+        assert!(err.contains("select a .cue"), "{}", err);
+    }
 
     #[test]
     fn base64_roundtrip_and_padding() {

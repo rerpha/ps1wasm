@@ -14,6 +14,8 @@ pub const ROAD: i32 = 128; // half road width
 pub const LAND_MIN: i32 = -CELL - ROAD + 40;
 pub const LAND_MAX: i32 = N * CELL + CELL - ROAD - 40;
 
+/// Street lamp position in an intersection cell (local coordinates).
+const LAMP: (i32, i32) = (172, 172);
 const TEXEL: i32 = 6; // world units per facade texel (window cell = 192)
 const FLOOR: i32 = 96;
 
@@ -157,6 +159,10 @@ pub fn collide(mut x: i32, mut z: i32, r: i32) -> (i32, i32, bool) {
         false
     };
     let (mut lx, mut lz) = (lx, lz);
+    // street lamp on the corner of every intersection (see draw_cell)
+    if (0..=N).contains(&i) && (0..=N).contains(&j) {
+        hit |= push_circle(LAMP.0, LAMP.1, 8, &mut lx, &mut lz);
+    }
     if let Some(b) = block(i, j) {
         for bl in &b.b[..b.nb as usize] {
             let (x0, z0, x1, z1) = (bl.x0 as i32 - r, bl.z0 as i32 - r, bl.x1 as i32 + r, bl.z1 as i32 + r);
@@ -531,7 +537,7 @@ pub fn draw_cell(v: &View, f: &mut Frame, i: i32, j: i32) {
         }
     }
     if grid(i) && grid(j) {
-        draw_lamp(v, f, origin, 172, 172, dist);
+        draw_lamp(v, f, origin, LAMP.0, LAMP.1, dist);
     }
     match b {
         Some(b) => {
