@@ -17,6 +17,8 @@
      element because iOS doesn't reliably take it from an ancestor */
   html { -webkit-text-size-adjust: 100%; }
   *, *::before, *::after { touch-action: manipulation; }
+  /* iOS zooms into any focused form control with text under 16px */
+  @media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
   body { margin: 0; background: radial-gradient(1200px 600px at 50% -200px, #18233b, var(--bg)); color: var(--text);
          font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
   button, select, input { font: inherit; color: inherit; }

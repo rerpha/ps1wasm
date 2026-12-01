@@ -261,6 +261,9 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   await m.tap('.card h1');
   await m.tap('.card h1');
   check(JSON.stringify(await m.evaluate(() => window.__taps)) === '[false,true]', 'phone: quick second tap swallowed');
+  // focusing a control with text under 16px makes iOS zoom in
+  const small = await m.evaluate(() => [...document.querySelectorAll('select, input')].filter(e => parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id));
+  check(small.length === 0, `phone: form controls use >=16px text (${small.join(', ')})`);
   await m.click('#demo-btn');
   await m.waitForTimeout(1500);
   check(await mvis('#touch'), 'phone: touch controls shown automatically while running');

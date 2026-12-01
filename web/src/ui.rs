@@ -472,18 +472,20 @@ fn window_events(app: &Shared) {
             }
         });
     });
-    // iOS Safari still zooms on a quick second tap and on pinch despite
-    // touch-action: swallow those (form fields keep their native behaviour)
+    // iOS Safari still zooms on a quick second tap (its window is longer
+    // than 300 ms) and on pinch despite touch-action: swallow those (form
+    // fields keep their native behaviour)
     let last_tap = Rc::new(RefCell::new(-1000.0));
     on_active(&document(), "touchend", move |e| {
         let t = e.time_stamp();
         let field = e.target().and_then(|t| t.dyn_into::<Element>().ok()).is_some_and(|el| el.closest("input, select, textarea").ok().flatten().is_some());
-        if !field && t - *last_tap.borrow() < 300.0 {
+        if !field && t - *last_tap.borrow() < 450.0 {
             e.prevent_default();
         }
         *last_tap.borrow_mut() = t;
     });
     on_active(&document(), "gesturestart", |e| e.prevent_default());
+    on_active(&document(), "dblclick", |e| e.prevent_default());
     let app2 = app.clone();
     on(&w, "blur", move |_| {
         let mut a = app2.borrow_mut();
