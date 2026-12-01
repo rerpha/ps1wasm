@@ -173,8 +173,10 @@ impl Game {
         self.prev_buttons = pad.buttons;
         self.frame += 1;
         self.view.t = self.frame;
-        let speedup = if pad.buttons & btn::SELECT != 0 { 24 } else { 1 };
-        self.tod = (self.tod + speedup) % (24 * 256);
+        if self.mode != Mode::Paused {
+            let speedup = if pad.buttons & btn::SELECT != 0 { 24 } else { 1 };
+            self.tod = (self.tod + speedup) % (24 * 256);
+        }
 
         match self.mode {
             Mode::Title => {
@@ -291,13 +293,24 @@ impl Game {
             car::traffic_step(&mut self.cars, k, &mut self.rng, p);
             // recycle cars that are far away
             let c = &self.cars[k];
-            if math::len2((c.wx() - p.0) / 8, (c.wz() - p.1) / 8) * 8 > 7000 && self.mode == Mode::Play {
-                car::spawn_civilian(&mut self.cars[k], &mut self.rng);
+            if math::len2(c.wx() - p.0, c.wz() - p.1) > 7000 && self.mode == Mode::Play {
+                // respawn out of sight (not on top of the player)
+                for _ in 0..6 {
+                    car::spawn_civilian(&mut self.cars[k], &mut self.rng);
+                    let c = &self.cars[k];
+                    if math::len2(c.wx() - p.0, c.wz() - p.1) > 2500 {
+                        break;
+                    }
+                }
             }
         }
         let level = self.heat;
         for k in CIVS..CIVS + COPS {
-            car::police_step(&mut self.cars[k], p, level);
+            if level > 0 {
+                car::police_step(&mut self.cars[k], p, level);
+            } else {
+                car::give_up(&mut self.cars[k]);
+            }
         }
     }
 
@@ -320,7 +333,7 @@ impl Game {
             if d < 150 {
                 touching = true;
             }
-            if self.heat == 0 && d > 3000 {
+            if self.heat == 0 && d > 1500 {
                 self.cars[k].active = false;
             }
         }
@@ -436,6 +449,11 @@ impl Game {
             _ => (-60, 60, 30),
         };
         let yaw = if self.cam_mode == 2 { p.yaw } else { self.cam_yaw };
+        // pull the chase camera in front of walls it would end up inside
+        let mut dist = dist;
+        while dist > 120 && world::collide(p.wx() - (math::sin(yaw) * dist >> 12), p.wz() - (math::cos(yaw) * dist >> 12), 30).2 && height < 400 {
+            dist -= 60;
+        }
         let mut pos = [p.wx() - (math::sin(yaw) * dist >> 12), -height, p.wz() - (math::cos(yaw) * dist >> 12)];
         if self.shake > 0 {
             let s = self.shake;

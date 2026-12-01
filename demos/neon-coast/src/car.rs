@@ -353,6 +353,14 @@ pub fn police_step(c: &mut Car, player: (i32, i32), level: i32) {
     }
 }
 
+/// No more heat: brake to a stop (the game removes cops once out of sight).
+pub fn give_up(c: &mut Car) {
+    if c.active {
+        let inp = Input { throttle: 0, brake: 256, steer: 0, handbrake: false };
+        drive(c, &inp);
+    }
+}
+
 /// Push two cars apart if they overlap; returns relative impact speed.
 pub fn bump(a: &mut Car, b: &mut Car) -> i32 {
     let (dx, dz) = (b.wx() - a.wx(), b.wz() - a.wz());

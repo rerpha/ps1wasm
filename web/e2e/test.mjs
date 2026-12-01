@@ -246,6 +246,16 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   await m.waitForSelector('#start');
   const mvis = (sel) => m.evaluate(s => getComputedStyle(document.querySelector(s)).display !== 'none', sel);
   check(!(await mvis('#touch')), 'phone: touch controls hidden on the start screen');
+  // start card (with a remembered game) fits inside the screen box, unclipped
+  const fit = await m.evaluate(() => {
+    document.querySelector('#continue').classList.remove('hidden');
+    const w = document.querySelector('#screen-wrap').getBoundingClientRect();
+    const c = document.querySelector('#start .card').getBoundingClientRect();
+    document.querySelector('#continue').classList.add('hidden');
+    return c.top >= w.top && c.bottom <= w.bottom;
+  });
+  check(fit, 'phone: start card fits, not clipped');
+  check(await m.evaluate(() => getComputedStyle(document.documentElement).touchAction) === 'manipulation', 'phone: no double-tap zoom');
   await m.click('#demo-btn');
   await m.waitForTimeout(1500);
   check(await mvis('#touch'), 'phone: touch controls shown automatically while running');

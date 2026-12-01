@@ -53,9 +53,13 @@ pub fn isqrt(v: u32) -> u32 {
     x
 }
 
-/// Length of a 2D vector (inputs up to ~±40000).
+/// Length of a 2D vector (any i32 inputs; exact below 32768 per axis).
 pub fn len2(dx: i32, dz: i32) -> i32 {
-    isqrt((dx * dx + dz * dz) as u32) as i32
+    let (ax, az) = (dx.unsigned_abs(), dz.unsigned_abs());
+    if ax.max(az) >= 32768 {
+        return len2((ax >> 4) as i32, (az >> 4) as i32) << 4;
+    }
+    isqrt(ax * ax + az * az) as i32
 }
 
 /// Shortest signed difference between two angles (-2048..2047).
@@ -69,10 +73,11 @@ pub fn atan2(dx: i32, dz: i32) -> i32 {
         return 0;
     }
     let (ax, az) = (dx.abs(), dz.abs());
-    // atan(t) for t in 0..1 ~ t*(512 + 141*(1-t)) in 4096 units, small error
+    // atan(t) for t in 0..1 ~ t*(512 + 141*(1-t)) in 4096 units (error ~1
+    // degree); kept within i32 (t*653 at most)
     let (num, den, swap) = if ax <= az { (ax, az, false) } else { (az, ax, true) };
-    let t = (num << 12) / den; // 0..4096
-    let mut a = (t * (512 * 4096 + 141 * (4096 - t)) >> 24) as i32;
+    let t = (num.min(0x7FFFF) << 12) / den.max(1); // 0..4096
+    let mut a = (t * (512 + ((141 * (4096 - t)) >> 12))) >> 12;
     if swap {
         a = 1024 - a;
     }
