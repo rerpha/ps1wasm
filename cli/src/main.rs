@@ -4,9 +4,11 @@
 //!           [--vram OUT.png] [--screen OUT.png] [--compare-vram REF.png [--region X,Y,W,H] [--diff OUT.png]]
 //!           [--pixel X,Y[;X,Y...]] [--peek ADDR:WORDS] [--trace-cd]
 //!           [--input MASK@FROM-TO[;...]] [--screen-every N --screen-prefix PATH]
+//!           [--profile OUT.txt]
 //!
 //! --input holds pad-1 buttons (MASK as hex, 1 = pressed, digital-pad bit
-//! order) during frames FROM..TO; --screen-every saves PATH-<frame>.png.
+//! order) during frames FROM..TO; --screen-every saves PATH-<frame>.png;
+//! --profile writes "PC cycles" lines for the second half of the run.
 //!
 //! Without --bios the bundled OpenBIOS is used. Prints BIOS TTY output to
 //! stdout. Exit code 1 if --compare-vram differs.
@@ -111,9 +113,9 @@ fn run(args: &[String], p: &mut Psx, frames: u32, fill: Option<u16>, echo: bool)
                 p.step();
                 *h.entry(pc).or_default() += p.bus.cycles - c0;
             }
-            continue;
+        } else {
+            p.run_frame();
         }
-        p.run_frame();
         if let Some(e) = every {
             if n > 0 && n.is_multiple_of(e) {
                 let mut buf = vec![];

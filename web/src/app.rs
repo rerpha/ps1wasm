@@ -384,6 +384,10 @@ impl App {
         }
         self.running = true;
         self.paused = false;
+        // nothing held over from the previous game
+        self.keys = 0;
+        self.touch = 0;
+        self.touch_sticks = [None; 2];
         self.ensure_audio();
         show("start", false);
         show("toolbar", true);
@@ -404,6 +408,9 @@ impl App {
         }
         self.game = None;
         self.title = None;
+        self.led = false;
+        set_class("led", "on", false);
+        let _ = document().body().unwrap().class_list().remove_1("analog");
         set_class("step-game", "done", false);
         set_text("game-status", ".cue with its .bin file(s), a .bin/.iso image, or a PS-X executable (.exe / .ps-exe)");
         show("start", true);

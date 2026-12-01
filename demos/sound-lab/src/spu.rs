@@ -66,6 +66,12 @@ fn upload(addr: u32, data: &[u8]) {
     }
 }
 
+/// Offset (0 or 0x200) of the capture-buffer half the SPU is *not* writing
+/// (SPUSTAT bit 11 says which half it is filling).
+pub fn capture_half_ready() -> u32 {
+    if r16(SPU + 0x1AE) & 0x800 != 0 { 0 } else { 0x200 }
+}
+
 /// Read SPU RAM into `out` with DMA channel 4 (used for the capture buffers).
 pub fn read(addr: u32, out: &mut [u32]) {
     let noise = unsafe { NOISE };

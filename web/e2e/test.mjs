@@ -315,6 +315,9 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   ok = false;
   for (let t = 0; t < 20 && !ok; t++) { await m.waitForTimeout(100); ok = JSON.stringify(await mpx(60 + 32 + 2, 150 + 32 + 2)) === white; }
   check(ok, 'phone: releasing the stick centres it');
+  await m.click('#btn-eject');
+  const leftover = await m.evaluate(() => [document.body.classList.contains('analog'), document.querySelector('#led').classList.contains('on')]);
+  check(JSON.stringify(leftover) === '[false,false]', `phone: closing the game clears analog mode (${leftover})`);
   await m.screenshot({ path: path.join(os.tmpdir(), 'ps1wasm-phone.png') });
   await mctx.close();
 }

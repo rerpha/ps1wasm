@@ -143,6 +143,7 @@ pub extern "C" fn rust_main() -> ! {
                         spu::key_off(v);
                     }
                 }
+                seq.user_lead = None; // re-trigger the held note on resume
             }
         }
 
@@ -176,10 +177,12 @@ pub extern "C" fn rust_main() -> ! {
             seq.advance(dt, &bank);
         }
 
-        // ---- capture buffers (voice 1 = lead, voice 3 = bass) for the scopes
+        // ---- capture buffers (voice 1 = lead, voice 3 = bass) for the scopes:
+        // read the half the SPU isn't writing, so the trace has no seam
         let scope = unsafe { &mut *core::ptr::addr_of_mut!(SCOPE) };
-        spu::read(0x800, &mut scope[0]);
-        spu::read(0xC00, &mut scope[1]);
+        let half = spu::capture_half_ready();
+        spu::read(0x800 + half, &mut scope[0]);
+        spu::read(0xC00 + half, &mut scope[1]);
 
         render(buf, &seq, &pad, frame, paused, verb, scope);
         hw::draw_sync();

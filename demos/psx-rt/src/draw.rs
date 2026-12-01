@@ -86,24 +86,20 @@ pub fn line(x0: i32, y0: i32, x1: i32, y1: i32, c: u32) {
     gp0_cmd(&[0x4000_0000 | c, xy(x0, y0), xy(x1, y1)]);
 }
 
-/// Mono polyline through `pts` (terminated with the 0x5555_5555 marker).
-pub fn polyline(pts: impl Iterator<Item = (i32, i32)>, c: u32) {
-    let mut first = true;
-    let mut n = 0;
+/// Mono polyline through `pts` (terminated with the 0x5555_5555 marker); a
+/// single point is drawn as a dot.
+pub fn polyline(mut pts: impl Iterator<Item = (i32, i32)>, c: u32) {
+    let Some((x0, y0)) = pts.next() else { return };
+    gp0_cmd(&[0x4800_0000 | c, xy(x0, y0)]);
+    let mut n = 1;
     for (x, y) in pts {
-        if first {
-            gp0_cmd(&[0x4800_0000 | c]);
-            first = false;
-        }
         gp0_raw(xy(x, y));
         n += 1;
     }
     if n == 1 {
-        gp0_raw(xy(0, 0)); // a polyline needs two points
+        gp0_raw(xy(x0, y0)); // a polyline needs two vertices
     }
-    if !first {
-        gp0_raw(0x5555_5555);
-    }
+    gp0_raw(0x5555_5555);
 }
 
 /// Additive gouraud quad (corners 0 1 / 2 3).
