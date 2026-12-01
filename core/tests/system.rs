@@ -294,6 +294,48 @@ fn mdec_via_dma_channels() {
     assert_eq!(io_r(&mut p, 0x1824) & (1 << 31), 1 << 31, "output drained");
 }
 
+/// Hardware order (as games do it): start MDEC-out DMA first, then feed the
+/// MDEC. The channel waits for decoded data instead of reading an empty
+/// FIFO, and a block-mode transfer completes once all its blocks arrived.
+#[test]
+fn mdec_out_dma_started_first_waits_for_output() {
+    let mut p = Psx::new();
+    io_w(&mut p, 0x1820, 0x4000_0001); // colour quant tables: all 1
+    for _ in 0..32 {
+        io_w(&mut p, 0x1820, 0x0101_0101);
+    }
+    io_w(&mut p, 0x1820, 0x6000_0000);
+    for _ in 0..32 {
+        io_w(&mut p, 0x1820, 0x5A82_5A82);
+    }
+    io_w(&mut p, 0x1824, 0x6000_0000); // DMA in/out enabled
+    io_w(&mut p, 0x10F0, 0x0000_0088);
+    // two 24-bit macroblocks = 2 * 192 words, as 12 blocks of 32 words
+    io_w(&mut p, 0x1090, 0x7000);
+    io_w(&mut p, 0x1094, (12 << 16) | 32);
+    io_w(&mut p, 0x1098, 0x0100_0200);
+    assert_ne!(io_r(&mut p, 0x1098) & (1 << 24), 0, "waits for output");
+    assert_eq!(p.bus.read(0x7000, Size::Word), 0, "nothing read from an empty FIFO");
+    // one macroblock: 6 DC-only blocks (Cr Cb Y1-Y4), each "DC, end"
+    let feed = |p: &mut Psx| {
+        io_w(p, 0x1820, 0x3000_0006);
+        for _ in 0..6 {
+            io_w(p, 0x1820, (1 << 10) | 0x40 | (0xFE00 << 16));
+        }
+    };
+    feed(&mut p);
+    assert_ne!(p.bus.read(0x7000, Size::Word), 0, "first macroblock arrived");
+    assert_ne!(io_r(&mut p, 0x1098) & (1 << 24), 0, "still waiting for the second");
+    assert_eq!(io_r(&mut p, 0x1094) >> 16, 6, "six blocks left");
+    feed(&mut p);
+    for _ in 0..10 {
+        p.bus.add_cycles(10_000);
+        p.bus.sync();
+    }
+    assert_eq!(io_r(&mut p, 0x1098) & (1 << 24), 0, "transfer complete");
+    assert_ne!(p.bus.read(0x7000 + 768, Size::Word), 0, "second macroblock arrived");
+}
+
 #[test]
 fn unmapped_and_fallback_registers() {
     let mut p = Psx::new();

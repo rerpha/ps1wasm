@@ -160,6 +160,15 @@ fn start_card(app: &Shared) {
             None => toast("Sound Lab isn't included in this build", "bad"),
         }
     });
+    on_app_async(app, "mdec-btn", "click", |app| async move {
+        match fetch_bytes("demos/picture-show.exe").await {
+            Some(data) => {
+                handle_files(&app, vec![("Picture Show".to_string(), data)], false);
+                toast("Picture Show: X switches video / 24-bit gallery; in the gallery ◀ ▶ pick a picture, □ compares 15-bit", "");
+            }
+            None => toast("Picture Show isn't included in this build", "bad"),
+        }
+    });
     on_app_async(app, "demo-btn", "click", |app| async move {
         match fetch_bytes("test-files/controller.exe").await {
             Some(data) => {

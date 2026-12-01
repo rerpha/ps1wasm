@@ -10,7 +10,8 @@ web browser.
 
 **Try it:** https://rerpha.github.io/ps1wasm/ — press **Neon Coast (3D)** for
 a 3D open-city driving game made for this project, **Sound Lab (SPU)** for a
-music toy you play with the analog sticks, **Controller demo** to test
+music toy you play with the analog sticks, **Picture Show (MDEC)** for
+decoded video and 24-bit hi-res pictures, **Controller demo** to test
 inputs, or **Use OpenBIOS** and drop in a homebrew game.
 
 ## Run it locally

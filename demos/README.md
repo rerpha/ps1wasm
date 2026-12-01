@@ -8,6 +8,7 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 | --- | --- |
 | [Neon Coast](neon-coast/README.md) | 3D: GTE, ordering tables, textures, fog, lighting |
 | [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
+| [Picture Show](picture-show/README.md) | the MDEC, 24-bit colour, 640x480 interlaced, video as a texture |
 
 The controller test lives with the emulator's test programs
 (`cli/src/testkit.rs`).
@@ -26,5 +27,5 @@ rustup toolchain install nightly --component rust-src
 node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
 ```
 
-`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab` boots them in
-the emulator.
+`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show`
+boots them in the emulator.

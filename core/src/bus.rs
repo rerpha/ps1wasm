@@ -322,6 +322,7 @@ impl Bus {
                 if self.dma_hog && chcr2 & (1 << 24) == 0 {
                     self.dma_hog = false;
                 }
+                self.dma.mdec_out_ready = self.mdec_out_ready();
                 if let Some(ch) = self.dma.write(reg, v, &mut self.irq) {
                     // DPCR/DICR writes may start a waiting channel, but never
                     // one whose transfer is still in flight
@@ -344,8 +345,14 @@ impl Bus {
             }
             0x1F80_1810..=0x1F80_1813 => self.gpu.gp0(val, &mut self.irq),
             0x1F80_1814..=0x1F80_1817 => self.gpu.gp1(val, &mut self.irq),
-            0x1F80_1820..=0x1F80_1823 => self.mdec.write_command(val),
-            0x1F80_1824..=0x1F80_1827 => self.mdec.write_control(val),
+            0x1F80_1820..=0x1F80_1823 => {
+                self.mdec.write_command(val);
+                self.mdec_changed();
+            }
+            0x1F80_1824..=0x1F80_1827 => {
+                self.mdec.write_control(val);
+                self.mdec_changed();
+            }
             0x1F80_1C00..=0x1F80_1FFF => {
                 let off = (a - 0x1F80_1C00) & !1;
                 match size {
@@ -372,6 +379,20 @@ impl Bus {
     /// Run channel `ch`: data moves now; the CPU is stalled while the DMA
     /// owns the bus, and the channel completes after the transfer duration.
     /// Costs calibrated against ps1-tests dma/chopping (real hardware).
+    fn mdec_out_ready(&self) -> bool {
+        self.mdec.dma_out_enabled && self.mdec.output_len() > 0
+    }
+
+    /// The MDEC's output changed: a started MDEC-out transfer that was
+    /// waiting for data runs now.
+    fn mdec_changed(&mut self) {
+        self.dma.mdec_out_ready = self.mdec_out_ready();
+        let c = self.dma.ch[dma::MDEC_OUT];
+        if self.dma.mdec_out_ready && c.chcr & (1 << 24) != 0 && self.dma.runnable(dma::MDEC_OUT) && self.dma_done[dma::MDEC_OUT] == u64::MAX {
+            self.run_dma(dma::MDEC_OUT);
+        }
+    }
+
     pub fn run_dma(&mut self, ch: usize) {
         // A transfer still finishing on this channel completes first, so its
         // completion (and IRQ) is never lost.
@@ -415,7 +436,17 @@ impl Bus {
             // Block mode allows 0xFFFF x 0xFFFF words; anything beyond 8x RAM
             // is a runaway program, not a transfer: cap it so the emulator
             // (which moves DMA data at once) can't freeze for minutes.
-            let words = c.transfer_words().unwrap_or(0).min(MAX_DMA_WORDS);
+            let mut words = c.transfer_words().unwrap_or(0).min(MAX_DMA_WORDS);
+            // MDEC-out in block mode moves only the blocks already decoded;
+            // the rest follow as more output arrives (channel stays busy)
+            let mut waiting = 0;
+            if ch == dma::MDEC_OUT && c.sync_mode() == 1 {
+                let bs = (c.bcr & 0xFFFF).max(1);
+                let blocks = (c.bcr >> 16).max(1);
+                let ready = (self.mdec.output_len() as u32 / bs).min(blocks);
+                words = ready * bs;
+                waiting = blocks - ready;
+            }
             let step: u32 = if c.step_back() { 4u32.wrapping_neg() } else { 4 };
             let mut addr = c.madr & 0x1F_FFFC;
             for k in 0..words {
@@ -448,7 +479,11 @@ impl Bus {
             }
             if c.sync_mode() == 1 {
                 self.dma.ch[ch].madr = addr;
-                self.dma.ch[ch].bcr &= 0xFFFF;
+                self.dma.ch[ch].bcr = (waiting << 16) | (c.bcr & 0xFFFF);
+            }
+            if waiting > 0 {
+                self.add_cycles(words);
+                return;
             }
             moved = words as u64;
         }
@@ -512,6 +547,9 @@ impl Bus {
             }
         } else {
             self.dma.complete(ch, &mut self.irq);
+        }
+        if ch == dma::MDEC_IN {
+            self.mdec_changed();
         }
     }
 }

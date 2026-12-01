@@ -10,11 +10,10 @@
 #![no_std]
 #![no_main]
 
-mod draw;
 mod music;
 mod spu;
 
-use draw::{rgb, scale};
+use psx_rt::draw::{self, rgb, scale};
 use music::{Seq, Track, TRACKS, VOICES};
 use psx_rt::hw::{self, btn};
 use spu::Wave;
@@ -73,7 +72,7 @@ static mut SCOPE: [[u32; 128]; 2] = [[0; 128]; 2];
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_main() -> ! {
     hw::init();
-    draw::init();
+    draw::init(640, 480);
     let bank = spu::init();
     music::start_lfo(&bank);
     let mut seq = Seq::new();

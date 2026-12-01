@@ -1,10 +1,12 @@
 //! Tiny bare-metal runtime shared by the demos: start-up code (stack, gp,
 //! .bss) jumping to the program's `rust_main`, a panic screen, hardware
-//! access and an original pixel font. No BIOS calls.
+//! access, immediate-mode 2D drawing and an original pixel font. No BIOS
+//! calls.
 
 #![no_std]
 #![feature(asm_experimental_arch)]
 
+pub mod draw;
 pub mod font;
 pub mod hw;
 

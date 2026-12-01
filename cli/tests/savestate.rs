@@ -305,3 +305,15 @@ fn deterministic_spu_music() {
     };
     check("sound lab", &make, 90, 120);
 }
+
+#[test]
+fn deterministic_mdec_video() {
+    // Picture Show: MDEC decoding with DMA out started before DMA in
+    let exe = std::fs::read(ps1wasm_cli::testkit::host::repo("demos/picture-show/picture-show.exe")).unwrap();
+    let make = || {
+        let mut p = Psx::new();
+        p.load_exe_now(&exe).unwrap();
+        p
+    };
+    check("picture show", &make, 45, 60);
+}

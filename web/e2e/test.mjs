@@ -91,6 +91,9 @@ await page.click('#btn-eject');
 await page.click('#synth-btn');
 check(await waitFor(async () => (await colours()) > 150, 15000), '"Sound Lab (SPU)" draws its UI');
 await page.click('#btn-eject');
+await page.click('#mdec-btn');
+check(await waitFor(async () => (await colours()) > 200, 15000), '"Picture Show (MDEC)" plays its video');
+await page.click('#btn-eject');
 
 // ---------------------------------------------------------------- 2. EXE without BIOS (file picker)
 await page.setInputFiles('#game-input', testFile('demo.exe'));

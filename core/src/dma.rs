@@ -58,11 +58,14 @@ pub struct Dma {
     pub ch: [Channel; 7],
     pub dpcr: u32,
     pub dicr: u32,
+    /// MDEC-out request line: the MDEC has decoded data waiting (kept up to
+    /// date by the bus; derived, so not part of save states).
+    pub mdec_out_ready: bool,
 }
 
 impl Default for Dma {
     fn default() -> Self {
-        Dma { ch: [Channel::default(); 7], dpcr: 0x0765_4321, dicr: 0 }
+        Dma { ch: [Channel::default(); 7], dpcr: 0x0765_4321, dicr: 0, mdec_out_ready: false }
     }
 }
 
@@ -126,9 +129,10 @@ impl Dma {
     }
 
     pub fn runnable(&self, n: usize) -> bool {
-        // MDEC, GPU, CD-ROM and SPU raise DMA requests; PIO and OTC have no
-        // request line and need the manual trigger.
-        let drq = n <= SPU;
+        // MDEC, GPU, CD-ROM and SPU raise DMA requests (MDEC-out only while
+        // it has output: a channel started earlier waits for it); PIO and
+        // OTC have no request line and need the manual trigger.
+        let drq = if n == MDEC_OUT { self.mdec_out_ready } else { n <= SPU };
         self.ch[n].active(drq) && self.dpcr & (8 << (n * 4)) != 0
     }
 

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DEMOS = ['neon-coast', 'sound-lab'];
+const DEMOS = ['neon-coast', 'sound-lab', 'picture-show'];
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 const features = process.env.FEATURES ? ` --features ${process.env.FEATURES}` : '';
 execSync(`cargo build --release --workspace${features}`, { stdio: 'inherit' });

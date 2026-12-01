@@ -5,7 +5,7 @@ fs.mkdirSync('dist', { recursive: true });
 fs.cpSync('web/static', 'dist', { recursive: true });
 // standalone demo programs (prebuilt; see demos/)
 fs.mkdirSync('dist/demos', { recursive: true });
-for (const name of ['neon-coast', 'sound-lab']) {
+for (const name of ['neon-coast', 'sound-lab', 'picture-show']) {
   fs.copyFileSync(`demos/${name}/${name}.exe`, `dist/demos/${name}.exe`);
 }
 // wasm-pack drops its own .gitignore into the output; Pages doesn't need it

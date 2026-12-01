@@ -2,7 +2,7 @@
 # with Rust nightly for mipsel-sony-psx: node demos/build.mjs
 [workspace]
 resolver = "2"
-members = ["psx-rt", "neon-coast", "sound-lab"]
+members = ["psx-rt", "neon-coast", "sound-lab", "picture-show"]
 
 [profile.release]
 opt-level = 3
@@ -10,6 +10,10 @@ lto = true
 codegen-units = 1
 panic = "abort"
 debug = false
+
+# build scripts (Picture Show renders and encodes its images) run optimised
+[profile.release.build-override]
+opt-level = 3
 
 [profile.dev]
 panic = "abort"
