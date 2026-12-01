@@ -88,6 +88,9 @@ const colours = () => page.evaluate(() => {
 await page.click('#city-btn');
 check(await waitFor(async () => (await colours()) > 200, 15000), '"Neon Coast (3D)" renders the 3D city');
 await page.click('#btn-eject');
+await page.click('#synth-btn');
+check(await waitFor(async () => (await colours()) > 150, 15000), '"Sound Lab (SPU)" draws its UI');
+await page.click('#btn-eject');
 
 // ---------------------------------------------------------------- 2. EXE without BIOS (file picker)
 await page.setInputFiles('#game-input', testFile('demo.exe'));
@@ -287,6 +290,28 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   ok = false;
   for (let t = 0; t < 20 && !ok; t++) { await m.waitForTimeout(100); ok = (await mIs(START, 'on')) && JSON.stringify(await mpx(58, 73)) === JSON.stringify(rgb15(0xE0E0E0)); }
   check(ok, 'phone: multi-touch (Start + Up together)');
+  await startBtn.dispatchEvent('pointerup', { pointerId: 2, pointerType: 'touch' });
+  await m.locator('#touch [data-btn="16"]').dispatchEvent('pointerup', { pointerId: 3, pointerType: 'touch' });
+  // analog mode shows on-screen sticks; dragging the left one moves the
+  // controller demo's left-stick dot (box at 60,150; dot at box + value/4)
+  check(!(await mvis('.tc-sticks')), 'phone: no sticks in digital mode');
+  await m.click('#btn-analog');
+  ok = false;
+  for (let t = 0; t < 20 && !ok; t++) { await m.waitForTimeout(100); ok = await mvis('.tc-sticks'); }
+  check(ok, 'phone: analog mode shows the sticks');
+  const ls = m.locator('#touch [data-stick="0"]');
+  const box = await ls.boundingBox();
+  const ev = (x, y) => ({ pointerId: 4, pointerType: 'touch', clientX: box.x + x, clientY: box.y + y });
+  await ls.dispatchEvent('pointerdown', ev(box.width / 2, box.height / 2));
+  await ls.dispatchEvent('pointermove', ev(box.width * 2, box.height / 2)); // far right (clamped)
+  const white = JSON.stringify(rgb15(0xFFFFFF));
+  ok = false;
+  for (let t = 0; t < 20 && !ok; t++) { await m.waitForTimeout(100); ok = JSON.stringify(await mpx(60 + 63 + 2, 150 + 32 + 2)) === white; }
+  check(ok, 'phone: dragging the left stick moves it right');
+  await ls.dispatchEvent('pointerup', ev(0, 0));
+  ok = false;
+  for (let t = 0; t < 20 && !ok; t++) { await m.waitForTimeout(100); ok = JSON.stringify(await mpx(60 + 32 + 2, 150 + 32 + 2)) === white; }
+  check(ok, 'phone: releasing the stick centres it');
   await m.screenshot({ path: path.join(os.tmpdir(), 'ps1wasm-phone.png') });
   await mctx.close();
 }

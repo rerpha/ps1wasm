@@ -4,55 +4,22 @@
 //! polygons, texture windows, CLUT animation, semi-transparency (additive
 //! lights, subtractive shadows, fog overlays) and dithering.
 //!
-//! Runs bare metal (no BIOS calls).
+//! Runs bare metal (no BIOS calls); start-up and hardware access come from
+//! the shared psx-rt crate.
 
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
 
+use psx_rt::hw;
+
 mod car;
 mod game;
 mod gfx;
 mod gte;
-mod hw;
 mod math;
 mod sky;
 mod world;
-
-core::arch::global_asm!(
-    r#"
-    .section .text.start, "ax"
-    .global _start
-    .set noreorder
-_start:
-    lui   $sp, 0x801F
-    ori   $sp, $sp, 0xFF00
-    la    $gp, _gp
-    la    $t0, __bss_start
-    la    $t1, __bss_end
-1:
-    beq   $t0, $t1, 2f
-    nop
-    sw    $zero, 0($t0)
-    b     1b
-    addiu $t0, $t0, 4
-2:
-    j     rust_main
-    nop
-    .set reorder
-"#
-);
-
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
-    // red screen of doom
-    hw::draw_sync();
-    hw::gp0(0x0200_0000 | 0x0000_00C0);
-    hw::gp0(0);
-    hw::gp0((480 << 16) | 320);
-    hw::display_at(0);
-    loop {}
-}
 
 /// Busy time of recent frames (tenths of a video frame), for profiling.
 #[unsafe(no_mangle)]

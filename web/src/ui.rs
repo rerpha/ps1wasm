@@ -151,6 +151,15 @@ fn start_card(app: &Shared) {
             None => toast("Neon Coast isn't included in this build", "bad"),
         }
     });
+    on_app_async(app, "synth-btn", "click", |app| async move {
+        match fetch_bytes("demos/sound-lab.exe").await {
+            Some(data) => {
+                handle_files(&app, vec![("Sound Lab".to_string(), data)], false);
+                toast("Sound Lab: switch on Analog, then play with the left stick; right stick pans and adds reverb", "");
+            }
+            None => toast("Sound Lab isn't included in this build", "bad"),
+        }
+    });
     on_app_async(app, "demo-btn", "click", |app| async move {
         match fetch_bytes("test-files/controller.exe").await {
             Some(data) => {
@@ -368,6 +377,55 @@ fn touch_controls(app: &Shared) {
         }
         // no context menu / text selection on long-press
         on(&node, "contextmenu", |e| e.prevent_default());
+    }
+    touch_sticks(app);
+}
+
+/// On-screen analog sticks (shown in analog mode): drag the knob; the value
+/// is the offset from the centre, clamped to the circle. Releasing centres.
+fn touch_sticks(app: &Shared) {
+    let sticks = document().query_selector_all("#touch [data-stick]").unwrap();
+    for k in 0..sticks.length() {
+        let node: web_sys::HtmlElement = sticks.item(k).unwrap().dyn_into().unwrap();
+        let idx: usize = node.get_attribute("data-stick").and_then(|v| v.parse().ok()).unwrap_or(0).min(1);
+        for ev in ["pointerdown", "pointermove", "pointerup", "pointercancel"] {
+            let (app, stick) = (app.clone(), node.clone());
+            on(&node, ev, move |e| {
+                e.prevent_default();
+                let Ok(pe) = e.dyn_into::<web_sys::PointerEvent>() else { return };
+                let held = stick.class_list().contains("held");
+                let value = match ev {
+                    "pointerdown" => {
+                        let _ = stick.set_pointer_capture(pe.pointer_id());
+                        true
+                    }
+                    "pointermove" if held => true,
+                    "pointermove" => return,
+                    _ => false,
+                };
+                let r = stick.get_bounding_client_rect();
+                let (x, y) = if value {
+                    logic::stick_offset(pe.client_x() as f64 - r.left(), pe.client_y() as f64 - r.top(), r.width())
+                } else {
+                    (0.0, 0.0)
+                };
+                let _ = stick.class_list().toggle_with_force("held", value);
+                let knob = r.width() * 0.3;
+                let style = stick.style();
+                let _ = style.set_property("--kx", &format!("{:.1}px", x * knob));
+                let _ = style.set_property("--ky", &format!("{:.1}px", y * knob));
+                if let Ok(mut a) = app.try_borrow_mut() {
+                    let (bx, by) = (logic::stick_byte(x), logic::stick_byte(y));
+                    a.touch_sticks[idx] = value.then_some((bx, by));
+                    if !value {
+                        // centre it now (a gamepad may take over next frame)
+                        let s = &mut a.psx.bus.sio.ports[0].pad.sticks;
+                        let o = if idx == 0 { 2 } else { 0 };
+                        (s[o], s[o + 1]) = (0x80, 0x80);
+                    }
+                }
+            });
+        }
     }
 }
 

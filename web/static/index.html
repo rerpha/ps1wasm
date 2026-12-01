@@ -111,6 +111,16 @@
   .tc-shoulders > div { display: flex; gap: 8px; }
   body.touch-on .help { display: none; }   /* keyboard help is noise on phones */
   .tc-sh { width: 64px; height: 38px; }
+  /* analog sticks: only while the pad is in analog mode */
+  .tc-sticks { grid-column: 1 / -1; display: none; justify-content: space-between; padding: 0 6px; }
+  body.analog .tc-sticks { display: flex; }
+  .tc-stick { --st: calc(var(--tc) * 2.1); width: var(--st); height: var(--st); border-radius: 50%; position: relative;
+              background: radial-gradient(circle, #1b2130 55%, #141821); border: 1px solid var(--line); touch-action: none;
+              -webkit-tap-highlight-color: transparent; }
+  .tc-stick .knob { position: absolute; left: 30%; top: 30%; width: 40%; height: 40%; border-radius: 50%;
+                    background: #2c3650; border: 1px solid #3a4560; transform: translate(var(--kx, 0px), var(--ky, 0px));
+                    pointer-events: none; }
+  .tc-stick.held .knob { background: var(--accent); border-color: var(--accent2); }
   .tc-small { width: 56px; height: 30px; font-size: 10px; font-weight: 600; }
   .tc-mid .row2 { flex-direction: column; }
   @media (max-width: 520px) { main { padding: 0 8px 16px; } header { padding: 10px 8px 6px; } .toolbar { gap: 6px; padding: 8px; } .toolbar .btn { padding: 7px 10px; } }
@@ -143,6 +153,11 @@
     body.touch-on.playing .tc-mid .row2 { flex-direction: row; justify-content: space-between; width: 100%; }
     body.touch-on.playing .tc-dpad { position: absolute; left: max(8px, env(safe-area-inset-left)); bottom: 10px; }
     body.touch-on.playing .tc-face { position: absolute; right: max(8px, env(safe-area-inset-right)); bottom: 10px; }
+    body.touch-on.playing .tc-sticks { position: absolute; top: 92px; left: max(8px, env(safe-area-inset-left));
+      right: max(8px, env(safe-area-inset-right)); padding: 0; pointer-events: none; }
+    /* sized by the free height and by the side margin beside the picture */
+    body.touch-on.playing .tc-stick { --st: clamp(56px, min(calc(100dvh - 92px - var(--tc) * 3 - 40px), calc(50vw - 66.7dvh - 20px)), 104px); pointer-events: auto;
+      background: rgba(27,33,48,.72); }
     body.touch-on.playing #btn-menu { display: grid; position: fixed; top: 6px; left: 50%; transform: translateX(-50%);
       z-index: 30; padding: 2px 14px; opacity: .6; background: rgba(27,33,48,.8); }
     body.touch-on.playing #toolbar { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); z-index: 30;
@@ -260,6 +275,7 @@
           <button class="btn primary" id="start-btn" disabled>▶ Start</button>
           <button class="btn" id="bios-only-btn" disabled title="Boot to the BIOS menu (memory card manager / CD player)">BIOS menu</button>
           <button class="btn" id="city-btn" title="Neon Coast: an original 3D open-city driving game made for ps1wasm (no BIOS or game needed)">Neon Coast (3D)</button>
+          <button class="btn" id="synth-btn" title="Sound Lab: an original music toy for the PS1 sound chip, played with the analog sticks (no BIOS or game needed)">Sound Lab (SPU)</button>
           <button class="btn" id="demo-btn" title="Interactive controller test: every button lights up (no BIOS or game needed)">Controller demo</button>
         </div>
         <div class="hint">Tip: select the <b>.cue</b> and all its <b>.bin</b> files together. You must own the BIOS and games you use.</div>
@@ -305,6 +321,10 @@
       <span></span><div class="tc" data-btn="4096" style="color:#4ade80">△</div><span></span>
       <div class="tc" data-btn="32768" style="color:#f472b6">□</div><span></span><div class="tc" data-btn="8192" style="color:#f87171">◯</div>
       <span></span><div class="tc" data-btn="16384" style="color:#60a5fa">✕</div><span></span>
+    </div>
+    <div class="tc-sticks">
+      <div class="tc-stick" data-stick="0" title="Left stick"><div class="knob"></div></div>
+      <div class="tc-stick" data-stick="1" title="Right stick"><div class="knob"></div></div>
     </div>
   </div>
   <div class="help" id="help"></div>

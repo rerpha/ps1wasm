@@ -487,3 +487,18 @@ fn refresh_rate_matches_frames_produced() {
         assert!((frames - g.refresh_hz() * 10.0).abs() <= 1.0, "{} frames in 10 s at {} Hz", frames, g.refresh_hz());
     }
 }
+
+#[test]
+fn switching_to_pal_at_the_end_of_an_ntsc_line_keeps_time() {
+    let (mut g, mut irq) = gpu();
+    g.gp1(0x0800_0001, &mut irq); // NTSC: 3413 clocks per line
+    while g.line_clk < 3407 {
+        g.tick(1, &mut irq);
+    }
+    g.gp1(0x0800_0009, &mut irq); // PAL: 3406, shorter than where the beam is
+    let f0 = g.frame_count;
+    for _ in 0..33_868_800 / 1000 {
+        g.tick(1000, &mut irq);
+    }
+    assert!(((g.frame_count - f0) as f64 - g.refresh_hz()).abs() <= 1.0);
+}

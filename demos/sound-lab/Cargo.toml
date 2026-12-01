@@ -1,0 +1,15 @@
+[package]
+name = "sound-lab"
+version = "0.1.0"
+edition = "2021"
+description = "Sound Lab: an original SPU synth and music toy for the PlayStation, played with the analog sticks"
+license = "MIT"
+
+[dependencies]
+psx-rt = { path = "../psx-rt" }
+
+[[bin]]
+name = "sound-lab"
+path = "src/main.rs"
+test = false
+bench = false

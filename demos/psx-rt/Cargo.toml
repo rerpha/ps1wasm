@@ -1,0 +1,10 @@
+[package]
+name = "psx-rt"
+version = "0.1.0"
+edition = "2021"
+description = "Tiny bare-metal runtime shared by the demos: start-up, hardware access, font"
+license = "MIT"
+
+[lib]
+test = false
+bench = false

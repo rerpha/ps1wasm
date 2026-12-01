@@ -5,7 +5,7 @@
 use crate::car::{self, Car, Input, Kind, FX};
 use crate::gfx::{self, Frame, ST_ADD, ST_HALF};
 use crate::gte::{self, SV, V3};
-use crate::hw::{btn, Pad};
+use psx_rt::hw::{btn, Pad};
 use crate::math::{self, rgb, scale_rgb, Rng};
 use crate::sky;
 use crate::world::{self, View, CELL, LAND_MAX, LAND_MIN, N};
@@ -306,11 +306,11 @@ impl Game {
             }
         }
         let level = self.heat;
-        for k in CIVS..CIVS + COPS {
+        for cop in &mut self.cars[CIVS..CIVS + COPS] {
             if level > 0 {
-                car::police_step(&mut self.cars[k], p, level);
+                car::police_step(cop, p, level);
             } else {
-                car::give_up(&mut self.cars[k]);
+                car::give_up(cop);
             }
         }
     }
@@ -355,8 +355,8 @@ impl Game {
                 self.heat = 0;
                 self.announce(b"BUSTED", rgb(80, 140, 255));
                 self.say(ROSA, b"THEY TOOK $300 IN 'FINES'.", b"I'LL GET YOU A NEW JOB.");
-                for k in CIVS..CIVS + COPS {
-                    self.cars[k].active = false;
+                for cop in &mut self.cars[CIVS..CIVS + COPS] {
+                    cop.active = false;
                 }
                 self.reset_player();
                 self.new_job();
@@ -437,7 +437,7 @@ impl Game {
             let a = (self.frame as i32 * 3) & 4095;
             let c = N * CELL / 2;
             let r = 3200;
-            let pos = [c - (math::sin(a) * r >> 12), -1100, c - (math::cos(a) * r >> 12)];
+            let pos = [c - ((math::sin(a) * r) >> 12), -1100, c - ((math::cos(a) * r) >> 12)];
             v.set_camera(pos, a, 230);
             return;
         }
@@ -452,10 +452,10 @@ impl Game {
         let yaw = if self.cam_mode == 2 { p.yaw } else { self.cam_yaw };
         // pull the chase camera in front of walls it would end up inside
         let mut dist = dist;
-        while dist > 120 && world::collide(p.wx() - (math::sin(yaw) * dist >> 12), p.wz() - (math::cos(yaw) * dist >> 12), 30).2 && height < 400 {
+        while dist > 120 && world::collide(p.wx() - ((math::sin(yaw) * dist) >> 12), p.wz() - ((math::cos(yaw) * dist) >> 12), 30).2 && height < 400 {
             dist -= 60;
         }
-        let mut pos = [p.wx() - (math::sin(yaw) * dist >> 12), -height, p.wz() - (math::cos(yaw) * dist >> 12)];
+        let mut pos = [p.wx() - ((math::sin(yaw) * dist) >> 12), -height, p.wz() - ((math::cos(yaw) * dist) >> 12)];
         if self.shake > 0 {
             let s = self.shake;
             pos[0] += ((self.frame * 7919) % 7) as i32 * s / 4 - s;
@@ -471,11 +471,11 @@ impl Game {
         let skyc = sky::apply(&mut self.view, self.tod);
         let v = &self.view;
         f.env();
-        let t0 = crate::hw::lines();
+        let t0 = psx_rt::hw::lines();
         sky::draw(v, f, &skyc);
-        let t1 = crate::hw::lines();
+        let t1 = psx_rt::hw::lines();
         world::draw(v, f);
-        let t2 = crate::hw::lines();
+        let t2 = psx_rt::hw::lines();
         self.phase = [t1.wrapping_sub(t0) & 0xFFFF, t2.wrapping_sub(t1) & 0xFFFF, f.polys, 0];
         for c in self.cars.iter() {
             if c.active {
@@ -517,10 +517,10 @@ impl Game {
         // ground ring
         let mut ring = [V3::default(); 9];
         ring[0] = V3::new(0, -2, 0);
-        let rr = 150 + (math::sin(self.frame as i32 * 100) * 20 >> 12);
+        let rr = 150 + ((math::sin(self.frame as i32 * 100) * 20) >> 12);
         for k in 0..8 {
             let a = k as i32 * 512 + self.frame as i32 * 20;
-            ring[k + 1] = V3::new(math::sin(a) * rr >> 12, -2, math::cos(a) * rr >> 12);
+            ring[k + 1] = V3::new((math::sin(a) * rr) >> 12, -2, (math::cos(a) * rr) >> 12);
         }
         let mut rs = [SV::default(); 9];
         gte::project(&ring, &mut rs);
@@ -675,7 +675,7 @@ impl Game {
 
     fn title(&self, f: &mut Frame) {
         let t = self.frame as i32;
-        let y = 52 + (math::sin(t * 40) * 4 >> 12);
+        let y = 52 + ((math::sin(t * 40) * 4) >> 12);
         f.big_text(40, y, 24, b"NEON COAST", rgb(255, 90, 200), rgb(255, 190, 60));
         f.text(84, y + 30, b"AN ORIGINAL PS1 HOMEBREW", rgb(120, 230, 255));
         if (self.frame / 15) % 2 == 0 {

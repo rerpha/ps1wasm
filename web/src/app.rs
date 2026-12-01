@@ -73,6 +73,8 @@ pub(crate) struct App {
     pub(crate) keys: u16,
     /// Buttons held on the on-screen touch controls.
     pub(crate) touch: u16,
+    /// On-screen analog sticks being touched (left, right): (x, y) 0..=255.
+    pub(crate) touch_sticks: [Option<(u8, u8)>; 2],
     pub(crate) keymap: KeyMap,
     pub(crate) listening: Option<u16>,
     pub(crate) fast: bool,
@@ -109,6 +111,7 @@ impl App {
             paused: false,
             keys: 0,
             touch: 0,
+            touch_sticks: [None; 2],
             keymap,
             listening: None,
             fast: false,
@@ -235,6 +238,14 @@ impl App {
         }
         let pad = self.keys | self.touch | self.poll_gamepads();
         self.psx.set_buttons(0, pad);
+        // a touched on-screen stick wins over a gamepad's
+        let sticks = &mut self.psx.bus.sio.ports[0].pad.sticks;
+        if let Some((x, y)) = self.touch_sticks[0] {
+            (sticks[2], sticks[3]) = (x, y);
+        }
+        if let Some((x, y)) = self.touch_sticks[1] {
+            (sticks[0], sticks[1]) = (x, y);
+        }
         let frame_ms = 1000.0 / self.psx.bus.gpu.refresh_hz();
         self.acc += dt;
         let budget = if self.fast { 4 } else { 3 };
@@ -258,6 +269,7 @@ impl App {
         if led != self.led {
             self.led = led;
             set_class("led", "on", led);
+            let _ = document().body().unwrap().class_list().toggle_with_force("analog", led);
         }
         if t - self.fps_time >= 1000.0 {
             let fps = self.fps_frames as f64 * 1000.0 / (t - self.fps_time);

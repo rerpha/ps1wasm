@@ -291,3 +291,17 @@ fn deterministic_3d_game_while_driving() {
     };
     check("neon coast", &make, 60, 90);
 }
+
+#[test]
+fn deterministic_spu_music() {
+    // Sound Lab: SPU voices, ADSR, noise, pitch modulation, reverb, capture
+    let exe = std::fs::read(ps1wasm_cli::testkit::host::repo("demos/sound-lab/sound-lab.exe")).unwrap();
+    let make = || {
+        let mut p = Psx::new();
+        p.load_exe_now(&exe).unwrap();
+        p.bus.sio.ports[0].pad.analog = true;
+        p.bus.sio.ports[0].pad.sticks = [0x20, 0x30, 0xE0, 0x80]; // pan, reverb, play the lead
+        p
+    };
+    check("sound lab", &make, 90, 120);
+}

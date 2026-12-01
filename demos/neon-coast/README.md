@@ -35,17 +35,5 @@ original. It runs bare metal: no BIOS calls, no SDK.
 | Select (hold) | fast-forward the time of day |
 | Start | start, pause |
 
-## Building
-
-This is a standalone PlayStation program; the emulator doesn't depend on
-its source. The built game is committed as `neon-coast.exe` (the web build
-copies it into `dist/demos/`), so building the emulator doesn't need this
-toolchain. To rebuild it (Rust nightly with `rust-src`, target
-`mipsel-sony-psx`):
-
-```sh
-rustup toolchain install nightly --component rust-src
-node demos/neon-coast/build.mjs         # FEATURES=perf adds a perf HUD
-```
-
-`cargo test -p ps1wasm-cli --test neon_coast` boots it in the emulator.
+Built with the other demos: see [../README.md](../README.md)
+(`FEATURES=neon-coast/perf` adds an on-screen perf HUD).

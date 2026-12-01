@@ -310,3 +310,47 @@ fn runaway_block_dma_is_capped() {
     let dt = p.bus.now() - t0;
     assert!(dt >= ps1wasm_core::bus::MAX_DMA_WORDS as u64, "stall of {} cycles", dt);
 }
+
+/// CD-ROM driven through its real protocol: parameters, then a command
+/// byte (every opcode, random parameters), responses read back, time passing.
+#[test]
+fn cdrom_command_sequences() {
+    hook();
+    run("cdrom", 60, |r| {
+        let mut p = Psx::new();
+        let sectors = 50 + r.r(400) as usize;
+        let data: Vec<u8> = (0..2352 * sectors).map(|_| r.n() as u8).collect();
+        let n = data.len() as u64;
+        if r.r(4) != 0 {
+            p.insert_disc(Disc::from_single(n, true, Box::new(MemReader(vec![data]))).unwrap());
+        }
+        let w = |p: &mut Psx, reg: u32, v: u32| p.bus.write(0x1F80_1800 + reg, v, Size::Byte);
+        for _ in 0..300 {
+            w(&mut p, 0, 0);
+            for _ in 0..r.r(8) {
+                let v = if r.r(2) == 0 { r.r(0x80) } else { r.n() & 0xFF };
+                w(&mut p, 2, v);
+            }
+            w(&mut p, 1, r.r(0x20) | if r.r(10) == 0 { r.n() & 0xE0 } else { 0 });
+            for _ in 0..r.r(4) {
+                p.bus.add_cycles(r.r(200_000));
+                p.bus.sync();
+                // acknowledge interrupts, read responses and data
+                w(&mut p, 0, 1);
+                let _ = p.bus.read(0x1F80_1803, Size::Byte);
+                w(&mut p, 3, 0x1F);
+                for _ in 0..r.r(16) {
+                    let _ = p.bus.read(0x1F80_1801, Size::Byte);
+                }
+                w(&mut p, 0, 0);
+                w(&mut p, 3, if r.r(2) == 0 { 0x80 } else { 0 }); // request data
+                for _ in 0..r.r(64) {
+                    let _ = p.bus.read(0x1F80_1802, Size::Byte);
+                }
+            }
+            if r.r(30) == 0 {
+                p.bus.cdrom.eject();
+            }
+        }
+    });
+}

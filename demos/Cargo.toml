@@ -1,0 +1,16 @@
+# Standalone PlayStation demo programs (not part of the emulator). Built
+# with Rust nightly for mipsel-sony-psx: node demos/build.mjs
+[workspace]
+resolver = "2"
+members = ["psx-rt", "neon-coast", "sound-lab"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"
+opt-level = 1

@@ -1,0 +1,30 @@
+# Demos
+
+Standalone PlayStation programs made to show the emulator off. They aren't
+part of the emulator: it doesn't depend on any of this code, and each demo
+runs on real hardware the same way (bare metal, no BIOS calls).
+
+| Demo | Shows off |
+| --- | --- |
+| [Neon Coast](neon-coast/README.md) | 3D: GTE, ordering tables, textures, fog, lighting |
+| [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
+
+The controller test lives with the emulator's test programs
+(`cli/src/testkit.rs`).
+
+`psx-rt/` is a tiny shared runtime: start-up code, hardware access and an
+original pixel font.
+
+## Building
+
+The built EXEs are committed (`<demo>/<demo>.exe`) and copied into the web
+build, so building the emulator doesn't need this toolchain. To rebuild
+(Rust nightly with `rust-src`, target `mipsel-sony-psx`):
+
+```sh
+rustup toolchain install nightly --component rust-src
+node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
+```
+
+`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab` boots them in
+the emulator.

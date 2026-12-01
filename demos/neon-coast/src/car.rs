@@ -77,13 +77,13 @@ pub fn drive(c: &mut Car, inp: &Input) -> i32 {
     const REV: i32 = -14 * FX;
     if inp.throttle > 0 {
         let acc = (FX * 7 / 8) * (MAX - vf).max(0) / MAX + FX / 8;
-        vf += acc * inp.throttle >> 8;
+        vf += (acc * inp.throttle) >> 8;
     }
     if inp.brake > 0 {
         if vf > FX {
-            vf -= (FX * 3 / 2) * inp.brake >> 8;
+            vf -= ((FX * 3 / 2) * inp.brake) >> 8;
         } else if vf > REV {
-            vf -= (FX / 3) * inp.brake >> 8;
+            vf -= ((FX / 3) * inp.brake) >> 8;
         }
     }
     if inp.throttle == 0 && inp.brake == 0 {
@@ -96,7 +96,7 @@ pub fn drive(c: &mut Car, inp: &Input) -> i32 {
     // steering: stronger at low-medium speed, reversed when reversing
     let sp = vf.abs();
     let grip_turn = (sp * 40 / (10 * FX)).min(40) - (sp / (FX * 3)).min(12);
-    let mut turn = inp.steer * grip_turn.max(0) >> 8;
+    let mut turn = (inp.steer * grip_turn.max(0)) >> 8;
     if inp.handbrake {
         turn = turn * 3 / 2;
     }
@@ -106,7 +106,7 @@ pub fn drive(c: &mut Car, inp: &Input) -> i32 {
     c.yaw = (c.yaw + turn) & 4095;
     // lateral grip: handbrake lets the car slide
     let grip = if inp.handbrake { 250 } else { 190 };
-    vs = vs * grip >> 8;
+    vs = (vs * grip) >> 8;
     let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
     c.vx = (vf * s + vs * co) >> 12;
     c.vz = (vf * co - vs * s) >> 12;
@@ -333,8 +333,8 @@ pub fn police_step(c: &mut Car, player: (i32, i32), level: i32) {
     let sp = c.fwd_speed();
     if sp > fast * FX {
         let k = fast * FX * 256 / sp;
-        c.vx = c.vx * k >> 8;
-        c.vz = c.vz * k >> 8;
+        c.vx = (c.vx * k) >> 8;
+        c.vz = (c.vz * k) >> 8;
     }
     // unstick from walls by reversing for a moment
     if hit > 0 || sp.abs() < FX * 2 {
@@ -375,20 +375,20 @@ pub fn bump(a: &mut Car, b: &mut Car) -> i32 {
     let d = d.max(1);
     let push = (R - d) * FX / 2;
     let (nx, nz) = (dx * 4096 / d, dz * 4096 / d);
-    a.x -= nx * push >> 12;
-    a.z -= nz * push >> 12;
-    b.x += nx * push >> 12;
-    b.z += nz * push >> 12;
+    a.x -= (nx * push) >> 12;
+    a.z -= (nz * push) >> 12;
+    b.x += (nx * push) >> 12;
+    b.z += (nz * push) >> 12;
     // exchange the velocity along the normal (equal masses, lossy)
     let va = (a.vx * nx + a.vz * nz) >> 12;
     let vb = (b.vx * nx + b.vz * nz) >> 12;
     let rel = va - vb;
     if rel > 0 {
         let j = rel * 3 / 4;
-        a.vx -= nx * j >> 12;
-        a.vz -= nz * j >> 12;
-        b.vx += nx * j >> 12;
-        b.vz += nz * j >> 12;
+        a.vx -= (nx * j) >> 12;
+        a.vz -= (nz * j) >> 12;
+        b.vx += (nx * j) >> 12;
+        b.vz += (nz * j) >> 12;
     }
     rel.max(FX)
 }
@@ -454,10 +454,10 @@ pub fn draw(v: &View, f: &mut Frame, c: &Car) {
     let sun = v.sun;
     let lit = |nx: i32, nz: i32| {
         let d = (nx * sun[0] + nz * sun[2]) >> 12;
-        (150 + (d.max(0) * 110 >> 12)) * v.amb >> 8
+        ((150 + ((d.max(0) * 110) >> 12)) * v.amb) >> 8
     };
     let lights = [lit(s, co), lit(-s, -co), lit(co, -s), lit(-co, s)];
-    let top_light = (170 + ((-sun[1]).max(0) * 90 >> 12)) * v.amb >> 8;
+    let top_light = ((170 + (((-sun[1]).max(0) * 90) >> 12)) * v.amb) >> 8;
     let (ps, n) = parts(c, v.t);
     for p in &ps[..n] {
         if far && !p.lod {

@@ -32,8 +32,8 @@ pub fn apply(v: &mut View, tod: i32) -> Sky {
     let (a, b) = (KEYS[k], KEYS[k + 1]);
     let t = (tod - a.0) * 256 / (b.0 - a.0);
     v.fog = lerp_rgb(a.3, b.3, t);
-    v.amb = a.4 + ((b.4 - a.4) * t >> 8);
-    v.night = a.5 + ((b.5 - a.5) * t >> 8);
+    v.amb = a.4 + (((b.4 - a.4) * t) >> 8);
+    v.night = a.5 + (((b.5 - a.5) * t) >> 8);
     // sun rises in the east (+x) at 6:00, sets in the west at 18:00
     let th = (tod - 6 * 256) * 2048 / (12 * 256);
     v.sun = [math::cos(th) * 3 / 4, -(math::sin(th) * 3 / 4), -1800];
@@ -55,8 +55,8 @@ fn glow(f: &mut Frame, x: i32, y: i32, r: i32, c: u32) {
     for k in 0..8 {
         let a0 = k * 512;
         let a1 = a0 + 512;
-        let p0 = gfx::xy(x + (math::sin(a0) * r >> 12), y + (math::cos(a0) * r >> 12));
-        let p1 = gfx::xy(x + (math::sin(a1) * r >> 12), y + (math::cos(a1) * r >> 12));
+        let p0 = gfx::xy(x + ((math::sin(a0) * r) >> 12), y + ((math::cos(a0) * r) >> 12));
+        let p1 = gfx::xy(x + ((math::sin(a1) * r) >> 12), y + ((math::cos(a1) * r) >> 12));
         f.gtri(OT_SKY2, [gfx::xy(x, y), p0, p1], [c, 0, 0], Some(ST_ADD));
     }
 }
@@ -65,8 +65,8 @@ fn disc(f: &mut Frame, x: i32, y: i32, r: i32, c: u32) {
     for k in 0..8 {
         let a0 = k * 512;
         let a1 = a0 + 512;
-        let p0 = gfx::xy(x + (math::sin(a0) * r >> 12), y + (math::cos(a0) * r >> 12));
-        let p1 = gfx::xy(x + (math::sin(a1) * r >> 12), y + (math::cos(a1) * r >> 12));
+        let p0 = gfx::xy(x + ((math::sin(a0) * r) >> 12), y + ((math::cos(a0) * r) >> 12));
+        let p1 = gfx::xy(x + ((math::sin(a1) * r) >> 12), y + ((math::cos(a1) * r) >> 12));
         f.gtri(OT_SKY2, [gfx::xy(x, y), p0, p1], [c, c, c], None);
     }
 }
@@ -101,11 +101,11 @@ pub fn draw(v: &View, f: &mut Frame, sky: &Sky) {
             let a = (h & 4095) as i32;
             let e = 200 + ((h >> 12) % 900) as i32; // elevation
             let (ce, se) = (math::cos(e), math::sin(e));
-            let d = [math::sin(a) * ce >> 12, -se, math::cos(a) * ce >> 12];
+            let d = [(math::sin(a) * ce) >> 12, -se, (math::cos(a) * ce) >> 12];
             if let Some((x, y)) = project_dir(v, d) {
                 if y < hy - 4 && (0..320).contains(&x) && (0..240).contains(&y) {
                     let tw = ((h >> 20) as i32 + v.t as i32 * 3) & 63;
-                    let b = ((v.night - 60) * (160 + tw) >> 8) as u32;
+                    let b = (((v.night - 60) * (160 + tw)) >> 8) as u32;
                     let sz = if h & 0x100 != 0 { 2 } else { 1 };
                     f.rect(OT_SKY2, x, y, sz, sz, rgb(b, b, (b + 30).min(255)));
                 }

@@ -1,18 +1,21 @@
-// Builds Neon Coast (Rust nightly, mipsel-sony-psx) and packs the ELF into
-// a PS-X EXE next to this script: neon-coast.exe.
-//   node demos/neon-coast/build.mjs     (needs: rustup toolchain nightly + rust-src)
+// Builds every demo (Rust nightly, mipsel-sony-psx) and packs each ELF into
+// a PS-X EXE in the demo's folder: demos/<name>/<name>.exe.
+//   node demos/build.mjs                (needs: rustup toolchain nightly + rust-src)
+//   FEATURES=neon-coast/perf node demos/build.mjs
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const DEMOS = ['neon-coast', 'sound-lab'];
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
-
-execSync('cargo build --release' + (process.env.FEATURES ? ' --features ' + process.env.FEATURES : ''), { stdio: 'inherit' });
-const elf = fs.readFileSync('target/mipsel-sony-psx/release/neon-coast.exe');
-const exe = elfToExe(elf);
-fs.writeFileSync('neon-coast.exe', exe);
-console.log(`demos/neon-coast/neon-coast.exe: ${exe.length} bytes`);
+const features = process.env.FEATURES ? ` --features ${process.env.FEATURES}` : '';
+execSync(`cargo build --release --workspace${features}`, { stdio: 'inherit' });
+for (const name of DEMOS) {
+  const exe = elfToExe(fs.readFileSync(`target/mipsel-sony-psx/release/${name}.exe`));
+  fs.writeFileSync(`${name}/${name}.exe`, exe);
+  console.log(`demos/${name}/${name}.exe: ${exe.length} bytes`);
+}
 
 function elfToExe(elf) {
   const u32 = (o) => elf.readUInt32LE(o);

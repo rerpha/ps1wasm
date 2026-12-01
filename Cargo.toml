@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["core", "web", "cli"]
-exclude = ["demos/neon-coast"]
+exclude = ["demos"]
 
 [profile.release]
 opt-level = 3

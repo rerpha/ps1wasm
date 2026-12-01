@@ -242,7 +242,7 @@ impl View {
     /// Modulation colour (light 0..256, 128 = texture as-is) and fog overlay.
     pub fn tshade(&self, light: i32, z: i32) -> (u32, u32) {
         let f = self.fogf(z);
-        let l = (light * (256 - f) >> 8) as u32;
+        let l = ((light * (256 - f)) >> 8) as u32;
         (l | (l << 8) | (l << 16), scale_rgb(self.fog, f))
     }
 
@@ -506,7 +506,7 @@ pub fn draw_cell(v: &View, f: &mut Frame, i: i32, j: i32) {
     let dist = math::len2(cc[0], cc[2]);
     // ground subdivision: 2 = the camera's own cell, 1 = close, 0 = far
     let near = if dist < 800 { 2 } else if dist < 1700 { 1 } else { 0 };
-    let gl = v.amb * 128 >> 8;
+    let gl = (v.amb * 128) >> 8;
 
     if is_water(i, j) {
         draw_water(v, f, origin, near > 0);
@@ -569,7 +569,7 @@ fn draw_water(v: &View, f: &mut Frame, origin: [i32; 3], near: bool) {
         let base = lerp_rgb(rgb(20, 120, 170), rgb(90, 210, 220), 128 + k);
         let base = scale_rgb(base, amb);
         // moonlight / city glow sparkle at night
-        if k > 90 { lerp_rgb(base, rgb(255, 230, 200), (k - 90) * night >> 6) } else { base }
+        if k > 90 { lerp_rgb(base, rgb(255, 230, 200), ((k - 90) * night) >> 6) } else { base }
     };
     v.origin(origin);
     color_grid(v, f, origin, [-ROAD, 6, CELL - ROAD], [step, 0, 0], [0, 0, -step], n, n, &color, Slot::Ground);
@@ -629,7 +629,7 @@ fn draw_building(v: &View, f: &mut Frame, origin: [i32; 3], b: &Bld) {
         if b.neon != 0 && v.night > 0 {
             let nc = [rgb(255, 40, 160), rgb(40, 230, 255), rgb(190, 60, 255)][b.neon as usize - 1];
             let pulse = 200 + (math::sin(v.t as i32 * 60 + x0 * 7) >> 6);
-            let c = scale_rgb(nc, v.night * pulse >> 8);
+            let c = scale_rgb(nc, (v.night * pulse) >> 8);
             let (nx, nz) = match light { 150 => (4, 0), 112 => (0, 4), 84 => (-4, 0), _ => (0, -4) };
             let y0 = -h + 30;
             let vs = [V3::new(a.0 + nx, y0, a.1 + nz), V3::new(bb.0 + nx, y0, bb.1 + nz), V3::new(a.0 + nx, y0 + 24, a.1 + nz), V3::new(bb.0 + nx, y0 + 24, bb.1 + nz)];
@@ -644,16 +644,19 @@ fn draw_building(v: &View, f: &mut Frame, origin: [i32; 3], b: &Bld) {
     }
     // roof
     if v.pos[1] < -h {
-        let s = TexSurf { cell: tex::ROOF, clut: gfx::CLUT_ROOF, uv0: (0, 0), du: (31, 0), dv: (0, 31), light: v.amb * 128 >> 8 };
+        let s = TexSurf { cell: tex::ROOF, clut: gfx::CLUT_ROOF, uv0: (0, 0), du: (31, 0), dv: (0, 31), light: (v.amb * 128) >> 8 };
         tex_grid(v, f, [x0, -h, z1], [x1 - x0, 0, 0], [0, 0, z0 - z1], 1, 1, &s, Slot::Sorted, false);
     }
 }
+
+/// A wall: (visible, bottom-left corner (x, z), bottom-right corner, light).
+type Face = (bool, (i32, i32), (i32, i32), i32);
 
 /// A distant building: every corner at every height level is projected once
 /// and shared by the walls (one quad per wall and level) and the roof.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn draw_building_far(v: &View, f: &mut Frame, b: &Bld, faces: &[(bool, (i32, i32), (i32, i32), i32); 4], hv: i32, v_top: i32, cell: u32, clut: u32) {
+fn draw_building_far(v: &View, f: &mut Frame, b: &Bld, faces: &[Face; 4], hv: i32, v_top: i32, cell: u32, clut: u32) {
     let (x0, z0, x1, z1, h) = (b.x0 as i32, b.z0 as i32, b.x1 as i32, b.z1 as i32, b.h as i32);
     // up to two levels of facade per wall (a texture window spans 255 texels)
     let segs = if hv > 224 { 2 } else { 1 };
@@ -683,7 +686,7 @@ fn draw_building_far(v: &View, f: &mut Frame, b: &Bld, faces: &[(bool, (i32, i32
     }
     if v.pos[1] < -h {
         let q = [&sv[3], &sv[2], &sv[0], &sv[1]];
-        emit_tquad(v, f, q, v.amb * 128 >> 8, tex::ROOF, gfx::CLUT_ROOF, [uv(0, 0), uv(31, 0), uv(0, 31), uv(31, 31)], Slot::Sorted, false);
+        emit_tquad(v, f, q, (v.amb * 128) >> 8, tex::ROOF, gfx::CLUT_ROOF, [uv(0, 0), uv(31, 0), uv(0, 31), uv(31, 31)], Slot::Sorted, false);
     }
 }
 
@@ -699,7 +702,7 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
     let h = hash(px + origin[0], pz + origin[2], 9);
     let height = 380 + (h % 140) as i32;
     let lean = (h >> 8) as i32 % 4096;
-    let (lx, lz) = (math::sin(lean) * 60 >> 12, math::cos(lean) * 60 >> 12);
+    let (lx, lz) = ((math::sin(lean) * 60) >> 12, (math::cos(lean) * 60) >> 12);
     // trunk: 2 segments of 4 sides, gently curving
     let mut vs = [V3::default(); 12];
     for k in 0..3 {
@@ -729,8 +732,8 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
             }
             let lt = [200, 150, 110, 170][s];
             let z = gfx::ot_z((q[0].z + q[3].z) >> 1);
-            let c0 = v.cshade(bark[k & 1], lt * v.amb >> 8, q[0].z);
-            let c1 = v.cshade(bark[(k + 1) & 1], lt * v.amb >> 8, q[2].z);
+            let c0 = v.cshade(bark[k & 1], (lt * v.amb) >> 8, q[0].z);
+            let c1 = v.cshade(bark[(k + 1) & 1], (lt * v.amb) >> 8, q[2].z);
             f.gquad(z, [q[0].xy, q[1].xy, q[2].xy, q[3].xy], [c0, c0, c1, c1], None);
         }
     }
@@ -743,11 +746,11 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
         let a = (h as i32 >> 3) + k as i32 * 4096 / nf as i32;
         let (s, c) = (math::sin(a), math::cos(a));
         let (ps, pc) = (math::sin(a + 1024), math::cos(a + 1024));
-        let m = |d: i32| (tx + (s * d >> 12), tz + (c * d >> 12));
+        let m = |d: i32| (tx + ((s * d) >> 12), tz + ((c * d) >> 12));
         let (mx, mz) = m(110);
         let (ex, ez) = m(200);
         fv[k * 3] = V3::new(tx, ty, tz);
-        fv[k * 3 + 1] = V3::new(mx + (ps * 34 >> 12), ty - 30, mz + (pc * 34 >> 12));
+        fv[k * 3 + 1] = V3::new(mx + ((ps * 34) >> 12), ty - 30, mz + ((pc * 34) >> 12));
         fv[k * 3 + 2] = V3::new(ex, ty + 70, ez);
     }
     let mut fs = [SV::default(); 18];
@@ -763,7 +766,7 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
             continue;
         }
         let z = gfx::ot_z(((a.z + c.z) >> 1) - 16);
-        let lt = v.amb * (180 + (k as i32 * 13) % 60) >> 8;
+        let lt = (v.amb * (180 + (k as i32 * 13) % 60)) >> 8;
         f.gtri(z, [a.xy, b.xy, c.xy], [v.cshade(g0, lt, a.z), v.cshade(g1, lt, b.z), v.cshade(g0, lt * 3 / 4, c.z)], None);
         // mirrored half (other side of the spine)
         let a2 = (k + 1) % nf;
@@ -777,7 +780,7 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
         let k = (v.amb - 120) / 2;
         let sc = rgb(k as u32, k as u32, k as u32);
         let r = 90;
-        let (sx, sz) = (tx - (v.sun[0] * 40 >> 12), tz - (v.sun[2] * 40 >> 12));
+        let (sx, sz) = (tx - ((v.sun[0] * 40) >> 12), tz - ((v.sun[2] * 40) >> 12));
         let sq = [V3::new(sx - r, -1, sz + r), V3::new(sx + r, -1, sz + r), V3::new(sx - r, -1, sz - r), V3::new(sx + r, -1, sz - r)];
         let mut ss = [SV::default(); 4];
         gte::project(&sq, &mut ss);
@@ -811,7 +814,7 @@ fn draw_lamp(v: &View, f: &mut Frame, _origin: [i32; 3], lx: i32, lz: i32, cell_
     if v.night < 32 || cell_dist > 2600 {
         return;
     }
-    let warm = scale_rgb(rgb(255, 200, 110), v.night * (256 - v.fogf(sv[0].z).min(255)) >> 8);
+    let warm = scale_rgb(rgb(255, 200, 110), (v.night * (256 - v.fogf(sv[0].z).min(255))) >> 8);
     // bulb glow (screen-space diamond)
     let hsv = &sv[4];
     if hsv.ok {
@@ -829,7 +832,7 @@ fn draw_lamp(v: &View, f: &mut Frame, _origin: [i32; 3], lx: i32, lz: i32, cell_
     ring[0] = V3::new(cx, -1, cz);
     for k in 0..8 {
         let a = k as i32 * 512;
-        ring[k + 1] = V3::new(cx + (math::sin(a) * 220 >> 12), -1, cz + (math::cos(a) * 220 >> 12));
+        ring[k + 1] = V3::new(cx + ((math::sin(a) * 220) >> 12), -1, cz + ((math::cos(a) * 220) >> 12));
     }
     let mut rs = [SV::default(); 9];
     gte::project(&ring, &mut rs);

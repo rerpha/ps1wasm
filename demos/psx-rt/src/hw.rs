@@ -14,11 +14,11 @@ pub fn r32(off: usize) -> u32 {
     unsafe { read_volatile((IO + off) as *const u32) }
 }
 #[inline(always)]
-fn w16(off: usize, v: u16) {
+pub fn w16(off: usize, v: u16) {
     unsafe { write_volatile((IO + off) as *mut u16, v) }
 }
 #[inline(always)]
-fn r16(off: usize) -> u16 {
+pub fn r16(off: usize) -> u16 {
     unsafe { read_volatile((IO + off) as *const u16) }
 }
 #[inline(always)]
@@ -65,9 +65,19 @@ pub fn gp0(v: u32) {
     w32(GP0, v)
 }
 
-/// Raw GP0 write (no handshake), for data words of a transfer already started.
-fn gp0_raw(v: u32) {
+/// Raw GP0 write (no handshake), for the parameter words of a command
+/// already started (the GPU isn't "ready for a command" until they arrive).
+pub fn gp0_raw(v: u32) {
     w32(GP0, v)
+}
+
+/// A whole GP0 command: wait until the GPU takes commands, then send the
+/// command word and its parameters.
+pub fn gp0_cmd(words: &[u32]) {
+    while gpu_stat() & (1 << 26) == 0 {}
+    for &w in words {
+        w32(GP0, w);
+    }
 }
 
 /// Wait until the GPU has finished everything (DMA list done, idle).
@@ -187,6 +197,11 @@ pub struct Pad {
     /// Left stick, centred around 0 (-128..127), 0 when not analog.
     pub lx: i32,
     pub ly: i32,
+    /// Right stick, likewise.
+    pub rx: i32,
+    pub ry: i32,
+    /// Controller is in analog mode (sticks reported).
+    pub analog: bool,
 }
 
 #[allow(dead_code)]
@@ -215,10 +230,10 @@ pub fn read_pad() -> Pad {
     xfer(0x00);
     let lo = xfer(0x00);
     let hi = xfer(0x00);
-    let mut pad = Pad { buttons: !(u16::from(lo) | (u16::from(hi) << 8)), lx: 0, ly: 0 };
+    let mut pad = Pad { buttons: !(u16::from(lo) | (u16::from(hi) << 8)), ..Pad::default() };
     if id == 0x73 {
-        let _rx = xfer(0);
-        let _ry = xfer(0);
+        let rx = xfer(0);
+        let ry = xfer(0);
         let lx = xfer(0);
         let ly = xfer(0);
         let dz = |v: u8| {
@@ -227,6 +242,9 @@ pub fn read_pad() -> Pad {
         };
         pad.lx = dz(lx);
         pad.ly = dz(ly);
+        pad.rx = dz(rx);
+        pad.ry = dz(ry);
+        pad.analog = true;
     }
     w16(0x04A, 0);
     if id & 0xF0 != 0x40 && id & 0xF0 != 0x70 {

@@ -207,6 +207,20 @@ pub fn stick_to_dpad(x: f64, y: f64) -> u16 {
     b
 }
 
+/// Touch position inside a stick of diameter `size` (pixels from its
+/// top-left) to an offset from the centre in -1..=1, clamped to the circle.
+pub fn stick_offset(px: f64, py: f64, size: f64) -> (f64, f64) {
+    let r = (size / 2.0).max(1.0);
+    let (x, y) = ((px - r) / r, (py - r) / r);
+    let len = (x * x + y * y).sqrt();
+    if len > 1.0 { (x / len, y / len) } else { (x, y) }
+}
+
+/// Stick offset -1..=1 to the pad's 0x00..0xFF (centre 0x80).
+pub fn stick_byte(v: f64) -> u8 {
+    ((v.clamp(-1.0, 1.0) + 1.0) * 127.5).round() as u8
+}
+
 // ------------------------------------------------------------------ memory cards
 pub const MEMCARD_SIZE: usize = 128 * 1024;
 
@@ -335,6 +349,16 @@ pub fn load_files(mut files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn touch_stick_offsets_and_bytes() {
+        assert_eq!(stick_offset(50.0, 50.0, 100.0), (0.0, 0.0));
+        assert_eq!(stick_offset(100.0, 50.0, 100.0), (1.0, 0.0));
+        let (x, y) = stick_offset(200.0, 200.0, 100.0); // outside: on the rim
+        assert!((x * x + y * y - 1.0).abs() < 1e-9 && x > 0.0 && y > 0.0);
+        assert_eq!((stick_byte(-1.0), stick_byte(0.0), stick_byte(1.0)), (0, 128, 255));
+        assert_eq!(stick_byte(5.0), 255);
+    }
 
     #[test]
     fn bios_description_survives_garbage_after_the_version_tag() {

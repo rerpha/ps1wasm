@@ -126,7 +126,7 @@ pub fn lerp_rgb(a: u32, b: u32, t: i32) -> u32 {
     let ch = |s: u32| {
         let x = ((a >> s) & 0xFF) as i32;
         let y = ((b >> s) & 0xFF) as i32;
-        ((x + ((y - x) * t >> 8)) as u32 & 0xFF) << s
+        ((x + (((y - x) * t) >> 8)) as u32 & 0xFF) << s
     };
     ch(0) | ch(8) | ch(16)
 }

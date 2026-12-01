@@ -148,7 +148,8 @@ pub struct Gpu {
     // Timing
     line: u32,
     vfrac: u32,
-    line_clk: u32,
+    /// Video clock within the current line.
+    pub line_clk: u32,
     dot_frac: u32,
     pub field: bool,
     pub in_vblank: bool,
@@ -1141,7 +1142,8 @@ impl Gpu {
             } else if self.line_clk < hb_start {
                 next = hb_start;
             }
-            let step = (next - self.line_clk).min(remaining);
+            // (a PAL/NTSC switch can shorten the line under the beam)
+            let step = next.saturating_sub(self.line_clk).min(remaining);
             self.line_clk += step;
             remaining -= step;
             if self.line_clk == hb_end && self.in_hblank {
