@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["core", "web", "cli"]
+exclude = ["city3d"]
 
 [profile.release]
 opt-level = 3

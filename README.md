@@ -8,8 +8,9 @@
 A PS1 emulator written in Rust and compiled to WebAssembly, so it runs in a
 web browser.
 
-**Try it:** https://rerpha.github.io/ps1wasm/ — press **Try the demo** to see
-the controller test, or **Use OpenBIOS** and drop in a homebrew game.
+**Try it:** https://rerpha.github.io/ps1wasm/ — press **Neon Coast (3D)** for
+a 3D open-city driving game made for this project, **Controller demo** to
+test inputs, or **Use OpenBIOS** and drop in a homebrew game.
 
 ## Run it locally
 
@@ -21,6 +22,9 @@ npm install
 npm run build
 npm run serve        # http://localhost:8080
 ```
+
+The Neon Coast demo lives in [`city3d/`](city3d/README.md) and is committed
+prebuilt; `node tools/build-city.mjs` rebuilds it (needs Rust nightly).
 
 `npm test` runs the Rust tests; `npm run test:e2e` runs the browser tests
 (after `npm run build`). `tools/fetch-test-assets.sh` downloads the optional

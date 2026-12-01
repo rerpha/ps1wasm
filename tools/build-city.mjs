@@ -1,0 +1,36 @@
+// Builds the Neon Coast 3D demo (city3d/, Rust nightly, mipsel-sony-psx)
+// and packs the ELF into a PS-X EXE at web/static/demos/neon-coast.exe.
+//   node tools/build-city.mjs        (needs: rustup toolchain nightly + rust-src)
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+
+execSync('cargo build --release' + (process.env.FEATURES ? ' --features ' + process.env.FEATURES : ''), { cwd: 'city3d', stdio: 'inherit' });
+const elf = fs.readFileSync('city3d/target/mipsel-sony-psx/release/neon-coast.exe');
+const exe = elfToExe(elf);
+fs.mkdirSync('web/static/demos', { recursive: true });
+fs.writeFileSync('web/static/demos/neon-coast.exe', exe);
+console.log(`web/static/demos/neon-coast.exe: ${exe.length} bytes`);
+
+function elfToExe(elf) {
+  const u32 = (o) => elf.readUInt32LE(o);
+  const u16 = (o) => elf.readUInt16LE(o);
+  if (u32(0) !== 0x464c457f) throw new Error('not an ELF file');
+  const entry = u32(0x18), phoff = u32(0x1c), phentsize = u16(0x2a), phnum = u16(0x2c);
+  const segs = [];
+  for (let i = 0; i < phnum; i++) {
+    const p = phoff + i * phentsize;
+    const [type, off, vaddr, , filesz] = [u32(p), u32(p + 4), u32(p + 8), u32(p + 12), u32(p + 16)];
+    if (type === 1 && filesz > 0) segs.push({ off, vaddr, filesz });
+  }
+  const base = Math.min(...segs.map((s) => s.vaddr));
+  const end = Math.max(...segs.map((s) => s.vaddr + s.filesz));
+  const size = Math.ceil((end - base) / 2048) * 2048;
+  const out = Buffer.alloc(0x800 + size);
+  out.write('PS-X EXE', 0, 'ascii');
+  out.writeUInt32LE(entry, 0x10);
+  out.writeUInt32LE(base, 0x18);
+  out.writeUInt32LE(size, 0x1c);
+  out.writeUInt32LE(0x801fff00, 0x30);
+  for (const s of segs) elf.copy(out, 0x800 + s.vaddr - base, s.off, s.off + s.filesz);
+  return out;
+}

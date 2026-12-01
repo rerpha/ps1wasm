@@ -142,6 +142,15 @@ fn start_card(app: &Shared) {
             None => toast("OpenBIOS isn't included in this build", "bad"),
         }
     });
+    on_app_async(app, "city-btn", "click", |app| async move {
+        match fetch_bytes("demos/neon-coast.exe").await {
+            Some(data) => {
+                handle_files(&app, vec![("Neon Coast".to_string(), data)], false);
+                toast("Neon Coast: Start to play — X gas, Square brake, O handbrake, Triangle camera, Select fast-forwards time", "");
+            }
+            None => toast("Neon Coast isn't included in this build", "bad"),
+        }
+    });
     on_app_async(app, "demo-btn", "click", |app| async move {
         match fetch_bytes("test-files/controller.exe").await {
             Some(data) => {

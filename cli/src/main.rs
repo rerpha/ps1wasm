@@ -3,6 +3,10 @@
 //!   ps1wasm-run [--bios BIOS] [--exe FILE | --cue FILE | --bin FILE] [--frames N]
 //!           [--vram OUT.png] [--screen OUT.png] [--compare-vram REF.png [--region X,Y,W,H] [--diff OUT.png]]
 //!           [--pixel X,Y[;X,Y...]] [--peek ADDR:WORDS] [--trace-cd]
+//!           [--input MASK@FROM-TO[;...]] [--screen-every N --screen-prefix PATH]
+//!
+//! --input holds pad-1 buttons (MASK as hex, 1 = pressed, digital-pad bit
+//! order) during frames FROM..TO; --screen-every saves PATH-<frame>.png.
 //!
 //! Without --bios the bundled OpenBIOS is used. Prints BIOS TTY output to
 //! stdout. Exit code 1 if --compare-vram differs.
@@ -79,13 +83,59 @@ fn run(args: &[String], p: &mut Psx, frames: u32, fill: Option<u16>, echo: bool)
         }
         p.bus.gpu.vram.fill(fill);
     }
+    let inputs: Vec<(u16, u64, u64)> = arg(args, "--input")
+        .map(|spec| {
+            spec.split(';')
+                .map(|item| {
+                    let (mask, range) = item.split_once('@').expect("--input MASK@FROM-TO");
+                    let (a, b) = range.split_once('-').expect("--input MASK@FROM-TO");
+                    (u16::from_str_radix(mask.trim_start_matches("0x"), 16).expect("hex mask"), a.parse().unwrap(), b.parse().unwrap())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let every: Option<u64> = arg(args, "--screen-every").map(|n| n.parse().unwrap());
+    let prefix = arg(args, "--screen-prefix").unwrap_or_else(|| "frame".into());
+    let mut profile: Option<std::collections::HashMap<u32, u64>> = arg(args, "--profile").map(|_| Default::default());
     while p.bus.gpu.frame_count - start < frames as u64 {
+        let n = p.bus.gpu.frame_count - start;
+        if !inputs.is_empty() {
+            let mask = inputs.iter().filter(|(_, a, b)| (*a..=*b).contains(&n)).fold(0, |m, (k, _, _)| m | k);
+            p.set_buttons(0, mask);
+        }
+        if let (Some(h), true) = (profile.as_mut(), n >= frames as u64 / 2) {
+            // cycles spent per instruction address, for one frame
+            let f0 = p.bus.gpu.frame_count;
+            while p.bus.gpu.frame_count == f0 {
+                let (pc, c0) = (p.cpu.pc, p.bus.cycles);
+                p.step();
+                *h.entry(pc).or_default() += p.bus.cycles - c0;
+            }
+            continue;
+        }
         p.run_frame();
+        if let Some(e) = every {
+            if n > 0 && n.is_multiple_of(e) {
+                let mut buf = vec![];
+                let (w, h) = p.render(&mut buf);
+                save_png(&format!("{}-{:05}.png", prefix, n), w, h, &buf);
+            }
+        }
         if echo && p.tty.len() > printed {
             print!("{}", &p.tty[printed..]);
             printed = p.tty.len();
         }
     }
+    if let (Some(h), Some(path)) = (profile, arg(args, "--profile")) {
+        write_profile(&path, &h);
+    }
+}
+
+fn write_profile(path: &str, h: &std::collections::HashMap<u32, u64>) {
+    let mut v: Vec<_> = h.iter().collect();
+    v.sort();
+    let text: String = v.iter().map(|(pc, n)| format!("{:08x} {}\n", pc, n)).collect();
+    std::fs::write(path, text).unwrap();
 }
 
 fn main() {

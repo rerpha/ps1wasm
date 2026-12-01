@@ -66,7 +66,7 @@ const CROSS = { x: 246, y: 117, on: 0xF09040, off: 0x482818 };
 const START = { x: 171, y: 99, on: 0xE0E0E0, off: 0x404040 };
 const isColor = async (b, which) => JSON.stringify(await canvasPx(b.x, b.y)) === JSON.stringify(rgb15(b[which]));
 await page.click('#demo-btn');
-check(await waitFor(() => isColor(CROSS, 'off'), 8000), '"Try the demo" runs the controller demo');
+check(await waitFor(() => isColor(CROSS, 'off'), 8000), '"Controller demo" runs the controller demo');
 await page.keyboard.down('KeyX');
 check(await waitFor(() => isColor(CROSS, 'on'), 2000), 'keyboard X lights ✕ in the controller demo');
 await page.keyboard.up('KeyX');
@@ -74,6 +74,19 @@ check(await waitFor(() => isColor(CROSS, 'off'), 2000), 'releasing X turns ✕ o
 await page.keyboard.down('Enter');
 check(await waitFor(() => isColor(START, 'on'), 2000), 'Enter lights Start');
 await page.keyboard.up('Enter');
+await page.click('#btn-eject');
+
+// ---------------------------------------------------------------- 1c. Neon Coast 3D demo
+// a textured 3D city has hundreds of distinct colours; a stuck/blank screen few
+const colours = () => page.evaluate(() => {
+  const c = document.querySelector('#screen');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const s = new Set();
+  for (let i = 0; i < d.length; i += 4 * 7) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+  return s.size;
+});
+await page.click('#city-btn');
+check(await waitFor(async () => (await colours()) > 200, 15000), '"Neon Coast (3D)" renders the 3D city');
 await page.click('#btn-eject');
 
 // ---------------------------------------------------------------- 2. EXE without BIOS (file picker)
