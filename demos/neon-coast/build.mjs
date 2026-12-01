@@ -1,15 +1,18 @@
-// Builds the Neon Coast 3D demo (city3d/, Rust nightly, mipsel-sony-psx)
-// and packs the ELF into a PS-X EXE at web/static/demos/neon-coast.exe.
-//   node tools/build-city.mjs        (needs: rustup toolchain nightly + rust-src)
+// Builds Neon Coast (Rust nightly, mipsel-sony-psx) and packs the ELF into
+// a PS-X EXE next to this script: neon-coast.exe.
+//   node demos/neon-coast/build.mjs     (needs: rustup toolchain nightly + rust-src)
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-execSync('cargo build --release' + (process.env.FEATURES ? ' --features ' + process.env.FEATURES : ''), { cwd: 'city3d', stdio: 'inherit' });
-const elf = fs.readFileSync('city3d/target/mipsel-sony-psx/release/neon-coast.exe');
+process.chdir(path.dirname(fileURLToPath(import.meta.url)));
+
+execSync('cargo build --release' + (process.env.FEATURES ? ' --features ' + process.env.FEATURES : ''), { stdio: 'inherit' });
+const elf = fs.readFileSync('target/mipsel-sony-psx/release/neon-coast.exe');
 const exe = elfToExe(elf);
-fs.mkdirSync('web/static/demos', { recursive: true });
-fs.writeFileSync('web/static/demos/neon-coast.exe', exe);
-console.log(`web/static/demos/neon-coast.exe: ${exe.length} bytes`);
+fs.writeFileSync('neon-coast.exe', exe);
+console.log(`demos/neon-coast/neon-coast.exe: ${exe.length} bytes`);
 
 function elfToExe(elf) {
   const u32 = (o) => elf.readUInt32LE(o);

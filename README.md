@@ -23,8 +23,10 @@ npm run build
 npm run serve        # http://localhost:8080
 ```
 
-The Neon Coast demo lives in [`city3d/`](city3d/README.md) and is committed
-prebuilt; `node tools/build-city.mjs` rebuilds it (needs Rust nightly).
+`demos/` holds standalone homebrew used to show the emulator off. They are
+separate programs, not part of the emulator: see
+[`demos/neon-coast`](demos/neon-coast/README.md) (committed prebuilt; its
+`build.mjs` rebuilds it with Rust nightly).
 
 `npm test` runs the Rust tests; `npm run test:e2e` runs the browser tests
 (after `npm run build`). `tools/fetch-test-assets.sh` downloads the optional

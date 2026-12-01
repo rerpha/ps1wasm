@@ -134,6 +134,7 @@ pub fn cell_of(x: i32, z: i32) -> (i32, i32) {
 
 /// Push a circle (x, z, r) out of buildings, palms and the shore. Returns the
 /// corrected position and whether something was hit.
+#[inline(never)]
 pub fn collide(mut x: i32, mut z: i32, r: i32) -> (i32, i32, bool) {
     let mut hit = false;
     if x < LAND_MIN { x = LAND_MIN; hit = true; }
@@ -367,8 +368,68 @@ pub fn tex_grid(v: &View, f: &mut Frame, p0: [i32; 3], du: [i32; 3], dv: [i32; 3
     }
 }
 
+/// One textured quad from projected corners (Z order: 0 1 / 2 3), shaded and
+/// fogged per vertex. `uv` are packed texel coordinates (u | v << 8).
+#[allow(clippy::too_many_arguments)]
+fn emit_tquad(v: &View, f: &mut Frame, q: [&SV; 4], light: i32, cell: u32, clut: u32, uv: [u32; 4], slot: Slot, cull: bool) {
+    let [a, b, c, d] = q;
+    if !(a.ok && b.ok && c.ok && d.ok) || !gfx::fits4(a, b, c, d) {
+        return;
+    }
+    if cull && gfx::cross(a, b, c) <= 0 && gfx::cross(b, d, c) <= 0 {
+        return;
+    }
+    let z = match slot {
+        Slot::Sorted => gfx::ot_z((a.z + b.z + c.z + d.z) >> 2),
+        Slot::Ground => OT_GROUND,
+    };
+    let l = light as u32;
+    let plain = (l | (l << 8) | (l << 16), 0);
+    let sh = |p: &SV| if p.z <= v.fog_near { plain } else { v.tshade(light, p.z) };
+    let (ca, cb, cc, cd) = (sh(a), sh(b), sh(c), sh(d));
+    let fog = if ca.1 | cb.1 | cc.1 | cd.1 != 0 { Some([ca.1, cb.1, cc.1, cd.1]) } else { None };
+    f.tquad_uv(z, [a.xy, b.xy, c.xy, d.xy], [ca.0, cb.0, cc.0, cd.0], cell, uv, clut, fog);
+}
+
+fn uv(u: i32, v: i32) -> u32 {
+    (u as u32 & 0xFF) | ((v as u32 & 0xFF) << 8)
+}
+
+/// Divide by TEXEL (6) with a multiply: exact for 0..=4096.
+fn texels(units: i32) -> i32 {
+    (units * 10923) >> 16
+}
+
+/// Ground surface of one part of a cell: (texture cell, CLUT, runs along x).
+type Part = (u32, u32, bool);
+
+/// A distant cell's ground in one go: the 9 grid points shared by its four
+/// parts (intersection, road along x, road along z, interior) are projected
+/// once.
+#[inline(never)]
+fn ground_far(v: &View, f: &mut Frame, parts: [Part; 4], light: i32) {
+    const XS: [i32; 3] = [-ROAD, ROAD, CELL - ROAD];
+    let mut vs = [V3::default(); 9];
+    for (k, p) in vs.iter_mut().enumerate() {
+        *p = V3::new(XS[k % 3], 0, XS[k / 3]);
+    }
+    let mut sv = [SV::default(); 9];
+    gte::project(&vs, &mut sv);
+    // (x index, z index) of the bottom-left corner of each part
+    for (k, &(ix, iz)) in [(0usize, 0usize), (1, 0), (0, 1), (1, 1)].iter().enumerate() {
+        let (cell, clut, along_x) = parts[k];
+        let tw = (XS[ix + 1] - XS[ix]) / 8;
+        let td = (XS[iz + 1] - XS[iz]) / 8;
+        let at = |x: usize, z: usize| &sv[z * 3 + x];
+        let q = [at(ix, iz + 1), at(ix + 1, iz + 1), at(ix, iz), at(ix + 1, iz)];
+        let t = if along_x { [uv(0, 0), uv(0, tw), uv(td, 0), uv(td, tw)] } else { [uv(0, 0), uv(tw, 0), uv(0, td), uv(tw, td)] };
+        emit_tquad(v, f, q, light, cell, clut, t, Slot::Ground, false);
+    }
+}
+
 /// Untextured gouraud grid; `color(world_x, world_z)` gives per-vertex base colour.
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub fn color_grid(v: &View, f: &mut Frame, origin: [i32; 3], p0: [i32; 3], du: [i32; 3], dv: [i32; 3], cols: usize, rows: usize, color: &dyn Fn(i32, i32) -> u32, slot: Slot) {
     let (cols, rows) = (cols.clamp(1, 7), rows.clamp(1, 6));
     let n = (cols + 1) * (rows + 1);
@@ -408,6 +469,7 @@ pub fn color_grid(v: &View, f: &mut Frame, origin: [i32; 3], p0: [i32; 3], du: [
 /// A horizontal ground rectangle (local x0..x1, z0..z1) with a texture tiled
 /// every 256 units; `along_x` rotates the texture 90 degrees (roads along x).
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 fn ground(v: &View, f: &mut Frame, x0: i32, z0: i32, x1: i32, z1: i32, cell: u32, clut: u32, along_x: bool, near: i32, light: i32) {
     let (w, d) = (x1 - x0, z1 - z0);
     let step = [1024, 256, 128][near as usize];
@@ -426,6 +488,7 @@ fn ground(v: &View, f: &mut Frame, x0: i32, z0: i32, x1: i32, z1: i32, cell: u32
 }
 
 /// Draw everything static in the cell (i, j).
+#[inline(never)]
 pub fn draw_cell(v: &View, f: &mut Frame, i: i32, j: i32) {
     let origin = [i * CELL, 0, j * CELL];
     let centre = [origin[0] + 384, 0, origin[2] + 384];
@@ -445,32 +508,33 @@ pub fn draw_cell(v: &View, f: &mut Frame, i: i32, j: i32) {
     }
     let grid = |a: i32| (0..=N).contains(&a);
     let city = |a: i32| (0..N).contains(&a);
-    // intersection
+    let sand: Part = (tex::SAND, gfx::CLUT_SAND, false);
+    let parts: [Part; 4] = [
+        if grid(i) && grid(j) { (tex::CROSSING, gfx::CLUT_ROAD, false) } else { sand },
+        if city(i) && grid(j) { (tex::ROAD, gfx::CLUT_ROAD, true) } else { sand },
+        if city(j) && grid(i) { (tex::ROAD, gfx::CLUT_ROAD, false) } else { sand },
+        if block(i, j).is_some() { (tex::SIDEWALK, gfx::CLUT_SIDEWALK, false) } else { sand },
+    ];
+    let b = block(i, j);
+    // park lawns sit on the sidewalk: queued first so they draw after it
+    if let Some(b) = b {
+        if b.park {
+            ground(v, f, 192, 192, CELL - 192, CELL - 192, tex::GRASS, gfx::CLUT_GRASS, false, near.min(1), gl);
+        }
+    }
+    if near == 0 {
+        ground_far(v, f, parts, gl);
+    } else {
+        let rects = [(-ROAD, -ROAD, ROAD, ROAD), (ROAD, -ROAD, CELL - ROAD, ROAD), (-ROAD, ROAD, ROAD, CELL - ROAD), (ROAD, ROAD, CELL - ROAD, CELL - ROAD)];
+        for (k, &(x0, z0, x1, z1)) in rects.iter().enumerate() {
+            ground(v, f, x0, z0, x1, z1, parts[k].0, parts[k].1, parts[k].2, near, gl);
+        }
+    }
     if grid(i) && grid(j) {
-        ground(v, f, -ROAD, -ROAD, ROAD, ROAD, tex::CROSSING, gfx::CLUT_ROAD, false, near, gl);
         draw_lamp(v, f, origin, 172, 172, dist);
-    } else {
-        ground(v, f, -ROAD, -ROAD, ROAD, ROAD, tex::SAND, gfx::CLUT_SAND, false, near, gl);
     }
-    // road along x
-    if city(i) && grid(j) {
-        ground(v, f, ROAD, -ROAD, CELL - ROAD, ROAD, tex::ROAD, gfx::CLUT_ROAD, true, near, gl);
-    } else {
-        ground(v, f, ROAD, -ROAD, CELL - ROAD, ROAD, tex::SAND, gfx::CLUT_SAND, false, near, gl);
-    }
-    // road along z
-    if city(j) && grid(i) {
-        ground(v, f, -ROAD, ROAD, ROAD, CELL - ROAD, tex::ROAD, gfx::CLUT_ROAD, false, near, gl);
-    } else {
-        ground(v, f, -ROAD, ROAD, ROAD, CELL - ROAD, tex::SAND, gfx::CLUT_SAND, false, near, gl);
-    }
-    // interior
-    match block(i, j) {
+    match b {
         Some(b) => {
-            if b.park {
-                ground(v, f, 192, 192, CELL - 192, CELL - 192, tex::GRASS, gfx::CLUT_GRASS, false, near, gl);
-            }
-            ground(v, f, ROAD, ROAD, CELL - ROAD, CELL - ROAD, tex::SIDEWALK, gfx::CLUT_SIDEWALK, false, near, gl);
             for bl in &b.b[..b.nb as usize] {
                 draw_building(v, f, origin, bl);
             }
@@ -479,7 +543,6 @@ pub fn draw_cell(v: &View, f: &mut Frame, i: i32, j: i32) {
             }
         }
         None => {
-            ground(v, f, ROAD, ROAD, CELL - ROAD, CELL - ROAD, tex::SAND, gfx::CLUT_SAND, false, near, gl);
             for (px, pz) in beach_palms(i, j) {
                 draw_palm(v, f, origin, px, pz, dist);
             }
@@ -487,6 +550,7 @@ pub fn draw_cell(v: &View, f: &mut Frame, i: i32, j: i32) {
     }
 }
 
+#[inline(never)]
 fn draw_water(v: &View, f: &mut Frame, origin: [i32; 3], near: bool) {
     let n = if near { 6 } else { 2 };
     let step = CELL / n as i32;
@@ -505,6 +569,7 @@ fn draw_water(v: &View, f: &mut Frame, origin: [i32; 3], near: bool) {
     color_grid(v, f, origin, [-ROAD, 6, CELL - ROAD], [step, 0, 0], [0, 0, -step], n, n, &color, Slot::Ground);
 }
 
+#[inline(never)]
 fn draw_building(v: &View, f: &mut Frame, origin: [i32; 3], b: &Bld) {
     let (x0, z0, x1, z1, h) = (b.x0 as i32, b.z0 as i32, b.x1 as i32, b.z1 as i32, b.h as i32);
     let mid = [origin[0] + (x0 + x1) / 2, -h / 2, origin[2] + (z0 + z1) / 2];
@@ -523,8 +588,12 @@ fn draw_building(v: &View, f: &mut Frame, origin: [i32; 3], b: &Bld) {
         (cam[0] < x0, (x0, z1), (x0, z0), 84),
         (cam[1] < z0, (x0, z0), (x1, z0), 128),
     ];
-    let hv = h / TEXEL; // texels tall
-    let v_top = (32 - hv % 32) % 32; // align windows with the ground floor
+    let hv = texels(h); // texels tall
+    let v_top = -hv & 31; // align windows with the ground floor
+    if !near {
+        draw_building_far(v, f, b, &faces, hv, v_top, cell, clut);
+        return;
+    }
     for &(vis, a, bb, light) in &faces {
         if !vis {
             continue;
@@ -574,6 +643,45 @@ fn draw_building(v: &View, f: &mut Frame, origin: [i32; 3], b: &Bld) {
     }
 }
 
+/// A distant building: every corner at every height level is projected once
+/// and shared by the walls (one quad per wall and level) and the roof.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn draw_building_far(v: &View, f: &mut Frame, b: &Bld, faces: &[(bool, (i32, i32), (i32, i32), i32); 4], hv: i32, v_top: i32, cell: u32, clut: u32) {
+    let (x0, z0, x1, z1, h) = (b.x0 as i32, b.z0 as i32, b.x1 as i32, b.z1 as i32, b.h as i32);
+    // up to two levels of facade per wall (a texture window spans 255 texels)
+    let segs = if hv > 224 { 2 } else { 1 };
+    let corners = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)];
+    let mut vs = [V3::default(); 12];
+    let n = 4 * (segs + 1);
+    for k in 0..n {
+        let (x, z) = corners[k & 3];
+        let y = -h + (k / 4) as i32 * h / segs as i32;
+        vs[k] = V3::new(x, y, z);
+    }
+    let mut sv = [SV::default(); 12];
+    gte::project(&vs[..n], &mut sv[..n]);
+    let idx = |p: (i32, i32)| corners.iter().position(|&c| c == p).unwrap_or(0);
+    let seg_t = hv / segs as i32;
+    for &(vis, a, bb, light) in faces {
+        if !vis {
+            continue;
+        }
+        let (ca, cb) = (idx(a), idx(bb));
+        let wt = texels((bb.0 - a.0).abs() + (bb.1 - a.1).abs());
+        for s in 0..segs {
+            let (t0, t1) = (v_top + s as i32 * seg_t, v_top + (s as i32 + 1) * seg_t);
+            let q = [&sv[s * 4 + ca], &sv[s * 4 + cb], &sv[(s + 1) * 4 + ca], &sv[(s + 1) * 4 + cb]];
+            emit_tquad(v, f, q, light, cell, clut, [uv(0, t0), uv(wt, t0), uv(0, t1), uv(wt, t1)], Slot::Sorted, true);
+        }
+    }
+    if v.pos[1] < -h {
+        let q = [&sv[3], &sv[2], &sv[0], &sv[1]];
+        emit_tquad(v, f, q, v.amb * 128 >> 8, tex::ROOF, gfx::CLUT_ROOF, [uv(0, 0), uv(31, 0), uv(0, 31), uv(31, 31)], Slot::Sorted, false);
+    }
+}
+
+#[inline(never)]
 fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_dist: i32) {
     if cell_dist > 2400 {
         return;
@@ -674,6 +782,7 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
 }
 
 /// Street lamp: a pole with a glowing head; at night it lights a pool of the road.
+#[inline(never)]
 fn draw_lamp(v: &View, f: &mut Frame, _origin: [i32; 3], lx: i32, lz: i32, cell_dist: i32) {
     if cell_dist > 3800 {
         return;
@@ -693,7 +802,7 @@ fn draw_lamp(v: &View, f: &mut Frame, _origin: [i32; 3], lx: i32, lz: i32, cell_
     if sv[2].ok && sv[3].ok && sv[4].ok {
         f.gtri(gfx::ot_z(sv[2].z), [sv[2].xy, sv[3].xy, sv[4].xy], [pc, pc, pc], None);
     }
-    if v.night < 32 {
+    if v.night < 32 || cell_dist > 2600 {
         return;
     }
     let warm = scale_rgb(rgb(255, 200, 110), v.night * (256 - v.fogf(sv[0].z).min(255)) >> 8);

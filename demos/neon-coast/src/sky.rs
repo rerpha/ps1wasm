@@ -71,6 +71,7 @@ fn disc(f: &mut Frame, x: i32, y: i32, r: i32, c: u32) {
     }
 }
 
+#[inline(never)]
 pub fn draw(v: &View, f: &mut Frame, sky: &Sky) {
     // horizon line for the current pitch
     let (sp, cp) = (math::sin(v.pitch), math::cos(v.pitch));

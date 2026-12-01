@@ -37,13 +37,15 @@ original. It runs bare metal: no BIOS calls, no SDK.
 
 ## Building
 
-The built game is committed as `web/static/demos/neon-coast.exe`, so the
-emulator build doesn't need this toolchain. To rebuild it (Rust nightly
-with `rust-src`, target `mipsel-sony-psx`), from the repository root:
+This is a standalone PlayStation program; the emulator doesn't depend on
+its source. The built game is committed as `neon-coast.exe` (the web build
+copies it into `dist/demos/`), so building the emulator doesn't need this
+toolchain. To rebuild it (Rust nightly with `rust-src`, target
+`mipsel-sony-psx`):
 
 ```sh
 rustup toolchain install nightly --component rust-src
-node tools/build-city.mjs              # FEATURES=perf adds a perf HUD
+node demos/neon-coast/build.mjs         # FEATURES=perf adds a perf HUD
 ```
 
 `cargo test -p ps1wasm-cli --test neon_coast` boots it in the emulator.

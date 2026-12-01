@@ -1,4 +1,4 @@
-//! Neon Coast (web/static/demos/neon-coast.exe, built from city3d/) boots
+//! The Neon Coast demo (demos/neon-coast, a standalone program) boots
 //! bare-metal, draws a detailed 3D scene and responds to the pad.
 
 use ps1wasm_cli::testkit::host;
@@ -9,7 +9,7 @@ const START: u16 = 1 << 3;
 const CROSS: u16 = 1 << 14;
 
 fn boot() -> Psx {
-    let exe = std::fs::read(host::repo("web/static/demos/neon-coast.exe")).expect("neon-coast.exe (node tools/build-city.mjs)");
+    let exe = std::fs::read(host::repo("demos/neon-coast/neon-coast.exe")).expect("demos/neon-coast/neon-coast.exe");
     let mut p = Psx::new();
     p.load_exe_now(&exe).unwrap();
     frames(&mut p, 60);

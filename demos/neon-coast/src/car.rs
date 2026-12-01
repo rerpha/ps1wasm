@@ -430,6 +430,7 @@ fn parts(c: &Car, t: u32) -> ([BoxPart; 11], usize) {
 const FACES: [[usize; 4]; 4] = [[5, 4, 7, 6], [0, 1, 2, 3], [1, 5, 3, 7], [4, 0, 6, 2]];
 const TOP: [usize; 4] = [4, 5, 0, 1];
 
+#[inline(never)]
 pub fn draw(v: &View, f: &mut Frame, c: &Car) {
     let (wx, wz) = (c.wx(), c.wz());
     if !v.visible([wx, -40, wz], 160) {

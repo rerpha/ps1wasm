@@ -167,6 +167,7 @@ impl Game {
 
     // ------------------------------------------------------------ update
 
+    #[inline(never)]
     pub fn update(&mut self, pad: &Pad) {
         let pressed = pad.buttons & !self.prev_buttons;
         self.prev_buttons = pad.buttons;
@@ -473,6 +474,7 @@ impl Game {
         self.clut = (v.amb, v.night, skyc.horizon);
     }
 
+    #[inline(never)]
     fn draw_marker(&self, f: &mut Frame) {
         let v = &self.view;
         let (mx, mz) = self.marker;
@@ -513,6 +515,7 @@ impl Game {
 
     // ------------------------------------------------------------ HUD
 
+    #[inline(never)]
     fn hud(&self, f: &mut Frame) {
         // Text first (OT slot 0 runs newest-first, so panels queued after text
         // are drawn underneath it); texture state queued last.
@@ -611,6 +614,7 @@ impl Game {
         f.gtri(0, [p(13, 0), p(-9, 10), p(-9, -10)], [0, 0, 0], None);
     }
 
+    #[inline(never)]
     fn minimap(&self, f: &mut Frame) {
         let (mx, my, size) = (242, 6, 72);
         let span = LAND_MAX - LAND_MIN;
