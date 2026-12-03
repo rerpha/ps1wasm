@@ -210,6 +210,8 @@ impl CdRom {
     fn status_byte(&self) -> u8 {
         let mut s = self.stat & !(STAT_READING | STAT_PLAYING | STAT_SEEKING);
         match self.drive {
+            // still seeking to the first sector of a read
+            Drive::Reading if self.sector_timer > self.sector_period() => s |= STAT_SEEKING,
             Drive::Reading => s |= STAT_READING,
             Drive::Playing => s |= STAT_PLAYING,
             Drive::Idle => {}
@@ -229,7 +231,13 @@ impl CdRom {
                 s |= (self.cmd.is_some() as u8) << 7;
                 s
             }
-            1 => self.response.pop_front().unwrap_or(0),
+            1 => {
+                let b = self.response.pop_front();
+                if self.trace {
+                    eprintln!("[cd] response read {:02x?} ({} left)", b, self.response.len());
+                }
+                b.unwrap_or(0)
+            }
             2 => self.read_data_byte(),
             _ => match self.index & 1 {
                 0 => self.ie | 0xE0,
@@ -276,11 +284,11 @@ impl CdRom {
                 if v & 0x40 != 0 {
                     self.params.clear();
                 }
-                if self.iflag & 7 == 0 {
-                    self.response.clear();
-                    if !self.queue.is_empty() {
-                        self.retry_timer = IRQ_RETRY_DELAY;
-                    }
+                // The response stays readable after the acknowledge (PSn00bSDK
+                // acknowledges first, then reads it); the next interrupt's
+                // response replaces it.
+                if self.iflag & 7 == 0 && !self.queue.is_empty() {
+                    self.retry_timer = IRQ_RETRY_DELAY;
                 }
             }
             (3, 2) => self.atv_pending[1] = v,
@@ -363,9 +371,12 @@ impl CdRom {
         if self.mode & 0x80 != 0 { SECTOR_2X } else { SECTOR_1X }
     }
 
+    /// Seek and settle before the first sector. Hardware (ps1-tests
+    /// cdrom/timing) delivers a short seek's first sector 0.55M-1.0M cycles
+    /// after ReadN at either speed.
     fn seek_time(&self, target: u32) -> i64 {
         let dist = (target as i64 - self.pos as i64).abs();
-        20_000 + (dist * 6).min(1_000_000)
+        420_000 + (dist * 6).min(1_000_000)
     }
 
     fn execute(&mut self, cmd: u8, irq: &mut Irq) {
@@ -470,6 +481,7 @@ impl CdRom {
             }
             0x0A => {
                 self.drive = Drive::Idle;
+                self.last_header = [0; 8];
                 self.mode = 0x20;
                 self.stat |= STAT_MOTOR;
                 let r = self.ok(3);
@@ -502,7 +514,9 @@ impl CdRom {
                 self.deliver(r, irq);
             }
             0x10 => {
-                let r = Pending { int: 3, data: self.last_header.to_vec() };
+                // no data sector seen since the reset (a real header's
+                // mode byte is never 0): hardware answers with an error
+                let r = if self.last_header[3] == 0 { self.error(0x80) } else { Pending { int: 3, data: self.last_header.to_vec() } };
                 self.deliver(r, irq);
             }
             0x11 => {
@@ -550,6 +564,10 @@ impl CdRom {
                 self.drive = Drive::Idle;
                 let t = self.seek_time(self.setloc);
                 self.pos = self.setloc;
+                let mut buf = [0u8; SECTOR_SIZE];
+                if self.disc.as_mut().is_some_and(|d| d.read_sector(self.pos, &mut buf)) && buf[15] != 0 {
+                    self.last_header.copy_from_slice(&buf[12..20]);
+                }
                 self.setloc_pending = false;
                 self.stat |= STAT_MOTOR;
                 let r = self.ok(3);
@@ -995,6 +1013,49 @@ mod tests {
             }
             panic!("no interrupt within {} cycles", max_cycles);
         }
+    }
+
+    #[test]
+    fn response_survives_the_acknowledge() {
+        // PSn00bSDK acknowledges first, then reads the response
+        let mut r = Rig::new(true);
+        r.cmd(0x01, &[]);
+        r.cd.write(0, 1, &mut r.irq);
+        while r.cd.read(3) & 7 == 0 {
+            r.cd.tick(500, &mut r.irq);
+        }
+        r.cd.write(3, 0x1F, &mut r.irq);
+        assert_ne!(r.cd.read(0) & 0x20, 0, "response still there");
+        assert_eq!(r.cd.read(1), STAT_MOTOR);
+    }
+
+    #[test]
+    fn getlocl_needs_a_sector_header() {
+        let mut r = Rig::new(true);
+        r.cmd(0x10, &[]);
+        assert_eq!(r.wait_int(200_000).0, 5, "nothing read since the reset");
+        r.cmd(0x02, &[0x00, 0x02, 0x10]);
+        r.wait_int(200_000);
+        r.cmd(0x15, &[]); // SeekL: the drive sees the target's header
+        r.wait_int(200_000);
+        r.wait_int(2_000_000);
+        r.cmd(0x10, &[]);
+        let (int, h) = r.wait_int(200_000);
+        assert_eq!((int, &h[..4]), (3, &[0x00, 0x02, 0x10, 2][..]));
+    }
+
+    #[test]
+    fn status_shows_seeking_before_reading() {
+        let mut r = Rig::new(true);
+        r.cmd(0x02, &[0x00, 0x02, 0x20]);
+        r.wait_int(200_000);
+        r.cmd(0x06, &[]);
+        r.wait_int(200_000);
+        r.cmd(0x01, &[]);
+        let (_, st) = r.wait_int(200_000);
+        assert_eq!(st[0] & (STAT_SEEKING | STAT_READING), STAT_SEEKING);
+        let (int, st) = r.wait_int(2_000_000);
+        assert_eq!((int, st[0] & (STAT_SEEKING | STAT_READING)), (1, STAT_READING));
     }
 
     #[test]
