@@ -480,12 +480,15 @@ impl Spu {
         let out = (raw * v.env) >> 15;
         v.last_out = out;
 
+        // psx-spx: the modulated step is the sign-extended pitch times
+        // (previous voice's output + 8000h), SAR 15, cut to 16 bits; any
+        // step above 3FFFh becomes 4000h
         let mut step = v.pitch as u32;
         if self.pmon & (1 << vi) != 0 && vi > 0 {
-            let factor = (prev_out + 0x8000) as u32;
-            step = ((step as i32 as i64 * factor as i64) >> 15) as u32;
+            let factor = (prev_out.clamp(-0x8000, 0x7FFF) + 0x8000) as i64;
+            step = (((v.pitch as i16 as i64) * factor) >> 15) as u32 & 0xFFFF;
         }
-        let step = step.min(0x3FFF);
+        let step = if step > 0x3FFF { 0x4000 } else { step };
         v.counter += step;
         if v.counter >= 28 << 12 {
             v.counter -= 28 << 12;
