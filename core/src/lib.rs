@@ -130,7 +130,7 @@ impl Psx {
         s.buf(&mut magic);
         let mut version = state::VERSION;
         s.u32(&mut version);
-        if s.is_loading() && (magic != *state::MAGIC || version != state::VERSION) {
+        if s.is_loading() && (magic != *state::MAGIC || !(state::MIN_VERSION..=state::VERSION).contains(&version)) {
             s.error.get_or_insert("not a compatible save state".into());
             return;
         }
@@ -141,6 +141,18 @@ impl Psx {
         let mut exe = self.pending_exe.take().unwrap_or_default();
         s.vec_u8(&mut exe);
         self.pending_exe = if has { Some(exe) } else { None };
+        // version 5: MDEC decode progress (0 in older states: they decoded
+        // a command only once all of it had arrived)
+        let mut cursor = self.bus.mdec.cursor as u32;
+        if version >= 5 {
+            s.tag("MDC5");
+            s.u32(&mut cursor);
+        } else {
+            cursor = 0;
+        }
+        if s.is_loading() {
+            self.bus.mdec.resume(cursor as usize);
+        }
         s.tag("END ");
     }
 

@@ -6,7 +6,9 @@
 //! of a state (the disc is re-attached; cards live in their own files).
 
 pub const MAGIC: &[u8; 8] = b"PSXSTATE";
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
+/// Oldest version that still loads (fields added since go at the end).
+pub const MIN_VERSION: u32 = 4;
 
 enum Mode<'a> {
     Save(Vec<u8>),

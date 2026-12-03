@@ -49,6 +49,23 @@ pub struct Mdec {
     pub dma_in_enabled: bool,
     pub dma_out_enabled: bool,
     current_block: u32,
+    /// Decode command: halfwords of `params` already decoded (hardware
+    /// decodes each macroblock as soon as its data is in, not at the end).
+    pub(crate) cursor: usize,
+    /// Scanner finding where the current unit's blocks end (derived from
+    /// `params` and `cursor`; not saved).
+    scan: Scan,
+}
+
+/// Incremental block-boundary scanner over the RLE stream.
+#[derive(Debug, Default, Clone, Copy)]
+struct Scan {
+    /// Halfwords scanned (absolute index into the command's data).
+    pos: usize,
+    /// Blocks of the current unit complete.
+    blocks: u32,
+    /// Inside a block: the coefficient index reached.
+    k: Option<usize>,
 }
 
 impl Default for Mdec {
@@ -78,6 +95,8 @@ impl Mdec {
             dma_in_enabled: false,
             dma_out_enabled: false,
             current_block: 4,
+            cursor: 0,
+            scan: Scan::default(),
         }
     }
 
@@ -104,6 +123,8 @@ impl Mdec {
             self.signed = false;
             self.bit15 = false;
             self.params.clear();
+            self.cursor = 0;
+            self.scan = Scan::default();
             self.out.clear();
             self.current_block = 4;
         }
@@ -135,6 +156,8 @@ impl Mdec {
                     _ => self.remaining = (w & 0xFFFF) + 1,
                 }
                 self.params.clear();
+                self.cursor = 0;
+                self.scan = Scan::default();
                 if self.remaining == 0 {
                     self.finish();
                 }
@@ -142,6 +165,12 @@ impl Mdec {
             _ => {
                 self.params.push(w);
                 self.remaining -= 1;
+                // the data passes through a 32-word input FIFO: decoding
+                // progresses in steps of a full FIFO (ps1-tests
+                // mdec/step-by-step-log on hardware)
+                if self.state == State::Decode && self.params.len().is_multiple_of(32) {
+                    self.scan_new_data();
+                }
                 if self.remaining == 0 {
                     self.finish();
                 }
@@ -193,14 +222,70 @@ impl Mdec {
                 }
             }
             State::Decode => {
-                let halfs: Vec<u16> = params.iter().flat_map(|&w| [w as u16, (w >> 16) as u16]).collect();
+                // the rest (a block cut short by the end of data included)
+                let halfs: Vec<u16> = params.iter().flat_map(|&w| [w as u16, (w >> 16) as u16]).skip(self.cursor).collect();
                 self.decode(&halfs);
+                self.cursor = 0;
+                self.scan = Scan::default();
             }
             State::Idle => {}
         }
         self.state = State::Idle;
         self.params = params;
         self.params.clear();
+    }
+
+    /// After loading a state: continue a decode command from `cursor`.
+    pub(crate) fn resume(&mut self, cursor: usize) {
+        self.cursor = cursor.min(self.params.len() * 2);
+        self.scan = Scan { pos: self.cursor, blocks: 0, k: None };
+        if self.state == State::Decode {
+            self.scan_new_data();
+        }
+    }
+
+    /// Blocks per decoded unit: a colour macroblock or one mono block.
+    fn unit_blocks(&self) -> u32 {
+        if self.depth < 2 { 1 } else { 6 }
+    }
+
+    /// Scan the data that just arrived; decode every unit whose blocks are
+    /// all in. Block boundaries follow `decode_block`'s rules.
+    fn scan_new_data(&mut self) {
+        let half = |p: &[u32], i: usize| (p[i / 2] >> ((i & 1) * 16)) as u16;
+        while self.scan.pos < self.params.len() * 2 {
+            let h = half(&self.params, self.scan.pos);
+            self.scan.pos += 1;
+            let done = match self.scan.k {
+                None => {
+                    if h != 0xFE00 {
+                        self.scan.k = Some(0); // DC coefficient
+                    }
+                    false
+                }
+                Some(k) => {
+                    let next = k + ((h >> 10) as usize) + 1;
+                    if h == 0xFE00 || next >= 63 {
+                        true
+                    } else {
+                        self.scan.k = Some(next);
+                        false
+                    }
+                }
+            };
+            if done {
+                self.scan.k = None;
+                self.scan.blocks += 1;
+                if self.scan.blocks == self.unit_blocks() {
+                    let unit: Vec<u16> = (self.cursor..self.scan.pos).map(|i| half(&self.params, i)).collect();
+                    self.decode(&unit);
+                    self.cursor = self.scan.pos;
+                    self.scan.blocks = 0;
+                }
+                // status: the block being decoded (Cr, Cb, Y1..Y4)
+                self.current_block = if self.depth < 2 { 4 } else { [4, 5, 0, 1, 2, 3][self.scan.blocks as usize] };
+            }
+        }
     }
 
     /// RLE + dequantize one block. Returns None at end of data.
@@ -426,6 +511,7 @@ impl Mdec {
         s.bool(&mut self.dma_in_enabled);
         s.bool(&mut self.dma_out_enabled);
         s.u32(&mut self.current_block);
+        // (the decode cursor is saved at the end of the state, version 5)
     }
 }
 
