@@ -238,7 +238,7 @@ impl Mdec {
     /// After loading a state: continue a decode command from `cursor`.
     pub(crate) fn resume(&mut self, cursor: usize) {
         self.cursor = cursor.min(self.params.len() * 2);
-        self.scan = Scan { pos: self.cursor, blocks: 0, k: None };
+        self.scan = Scan { pos: self.cursor, ..Scan::default() };
         if self.state == State::Decode {
             self.scan_new_data();
         }
@@ -253,7 +253,9 @@ impl Mdec {
     /// all in. Block boundaries follow `decode_block`'s rules.
     fn scan_new_data(&mut self) {
         let half = |p: &[u32], i: usize| (p[i / 2] >> ((i & 1) * 16)) as u16;
-        while self.scan.pos < self.params.len() * 2 {
+        // up to the last full input FIFO's worth
+        let end = self.params.len() / 32 * 32 * 2;
+        while self.scan.pos < end {
             let h = half(&self.params, self.scan.pos);
             self.scan.pos += 1;
             let done = match self.scan.k {
