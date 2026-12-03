@@ -433,3 +433,18 @@ fn guncon_aim_follows_the_display_range() {
     p.aim_gun(0, Some((1.2, 0.5)));
     assert_eq!(gun(&p), None, "off the picture: no light");
 }
+
+#[test]
+fn serial_port_with_nothing_plugged_in() {
+    let mut p = Psx::new();
+    let stat = |p: &mut Psx| p.bus.read(IO | 0x1054, Size::Half);
+    assert_eq!(stat(&mut p) & 0x187, 0x05, "TX ready and idle; no RX, DSR or CTS");
+    p.bus.write(IO | 0x105A, 0x0003, Size::Half); // TX on, DTR
+    assert_eq!(p.bus.read(IO | 0x105A, Size::Half), 0x0003);
+    p.bus.write(IO | 0x1050, 0x41, Size::Byte);
+    assert_eq!(stat(&mut p) & 1, 0, "the byte can't go without CTS");
+    p.bus.write(IO | 0x105A, 0x0040, Size::Half); // reset
+    assert_eq!(stat(&mut p) & 1, 1);
+    p.bus.write(IO | 0x1058, 0x5678, Size::Half);
+    assert_eq!(p.bus.read(IO | 0x1058, Size::Half), 0x78, "SIO1 mode keeps bits 0-7");
+}

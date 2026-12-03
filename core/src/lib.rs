@@ -14,6 +14,7 @@ pub mod gte;
 pub mod irq;
 pub mod mdec;
 pub mod pad;
+pub mod sio1;
 pub mod spu;
 mod spu_gauss;
 pub mod state;
@@ -152,6 +153,12 @@ impl Psx {
         }
         if s.is_loading() {
             self.bus.mdec.resume(cursor as usize);
+        }
+        // version 6: the serial port (reset in older states)
+        if version >= 6 {
+            self.bus.sio1.snap(s);
+        } else if s.is_loading() {
+            self.bus.sio1 = sio1::Sio1::default();
         }
         s.tag("END ");
     }

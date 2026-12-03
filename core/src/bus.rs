@@ -88,6 +88,7 @@ pub struct Bus {
     pub spu: Spu,
     pub sio: Sio0,
     pub mdec: Mdec,
+    pub sio1: crate::sio1::Sio1,
     /// Fallback storage for registers with no device behaviour (MEM_CTRL,
     /// RAM_SIZE, SIO1, expansion 2) so read-back works.
     pub io_regs: Vec<u8>,
@@ -152,6 +153,7 @@ impl Bus {
             spu: Spu::new(),
             sio: Sio0::new(),
             mdec: Mdec::new(),
+            sio1: Default::default(),
             io_regs: vec![0; 0x2000],
             unhandled_io: 0,
             pending: 0,
@@ -283,6 +285,12 @@ impl Bus {
                 let base = if off < 4 { 0 } else { off & !1 };
                 (self.sio.read(base) >> ((off - base) * 8)) & m
             }
+            0x1F80_1050..=0x1F80_105F => {
+                // 16-bit registers (the data register is 32-bit wide)
+                let off = a - 0x1F80_1050;
+                let base = if off < 4 { 0 } else { off & !1 };
+                (self.sio1.read(base) >> ((off - base) * 8)) & m
+            }
             0x1F80_1070..=0x1F80_1077 => {
                 let v = if a & !3 == 0x1F80_1070 { self.irq.stat } else { self.irq.mask };
                 (v >> lane) & m
@@ -319,6 +327,7 @@ impl Bus {
                 let base = if off < 4 { 0 } else { off & !1 };
                 self.sio.write(base, val);
             }
+            0x1F80_1050..=0x1F80_105F => self.sio1.write(a - 0x1F80_1050, val),
             // 32-bit registers (interrupts, DMA, timers) latch the whole
             // CPU data bus: an aligned SB/SH writes all of rt, as hardware
             // shows (ps1-tests cpu/io-access-bitwidth); unaligned ones
