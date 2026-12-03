@@ -660,7 +660,12 @@ impl CdRom {
 
     fn getloc_p(&self) -> Pending {
         let Some(d) = &self.disc else { return self.error(0x80) };
-        let a = self.pos;
+        // Q data of the sector the head last passed; sectors with a bad Q
+        // checksum (LibCrypt) are ignored, so the one before shows instead
+        let mut a = self.pos.saturating_sub(1).max(1);
+        while a > 0 && d.bad_q(a) {
+            a -= 1;
+        }
         let (tn, rel, idx) = match d.track_at(a) {
             Some(t) if a >= t.start => (t.number, a - t.start, 1),
             Some(t) => (t.number, t.start - a, 0),
@@ -1216,7 +1221,24 @@ mod tests {
         assert_eq!(r.wait_int(2_000_000).0, 2);
         r.cmd(0x11, &[]);
         let (_, resp) = r.wait_int(200_000);
-        assert_eq!(resp, vec![0x01, 0x01, 0x00, 0x00, 0x10, 0x00, 0x02, 0x10]);
+        // the sector just passed (hardware reports slightly behind a seek)
+        assert_eq!(resp, vec![0x01, 0x01, 0x00, 0x00, 0x09, 0x00, 0x02, 0x09]);
+    }
+
+    #[test]
+    fn libcrypt_sectors_keep_the_previous_q_position() {
+        // an SBI entry for 00:02:09 (format 3: 3 bytes): its Q is ignored
+        let mut r = Rig::new(true);
+        let sbi = [b'S', b'B', b'I', 0, 0x00, 0x02, 0x09, 3, 0, 0, 0];
+        assert_eq!(r.cd.disc.as_mut().unwrap().load_sbi(&sbi), Ok(1));
+        r.cmd(0x02, &[0x00, 0x02, 0x10]);
+        r.wait_int(200_000);
+        r.cmd(0x15, &[]);
+        r.wait_int(200_000);
+        r.wait_int(2_000_000);
+        r.cmd(0x11, &[]);
+        let (_, resp) = r.wait_int(200_000);
+        assert_eq!(&resp[5..], &[0x00, 0x02, 0x08]);
     }
 
     #[test]

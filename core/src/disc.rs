@@ -58,6 +58,9 @@ pub struct Disc {
     extents: Vec<Extent>,
     pub lead_out: u32,
     reader: Box<dyn SectorReader>,
+    /// Sectors whose subchannel Q has a bad checksum (LibCrypt protection),
+    /// from an SBI file; sorted absolute addresses.
+    bad_q: Vec<u32>,
 }
 
 #[inline]
@@ -242,7 +245,42 @@ impl Disc {
             }
             abs = base + file_sectors + gap;
         }
-        Ok(Disc { tracks, extents, lead_out: abs, reader })
+        Ok(Disc { tracks, extents, lead_out: abs, reader, bad_q: vec![] })
+    }
+
+    /// Load an SBI file (redump.org subchannel data for LibCrypt-protected
+    /// discs): "SBI\0", then entries of a BCD MSF address, a format byte
+    /// (1: 10 bytes of Q, 2/3: 3 bytes) and its data. Only the addresses
+    /// matter: those sectors have bad Q checksums, so the drive ignores
+    /// their Q data (psx-spx "SBI").
+    pub fn load_sbi(&mut self, data: &[u8]) -> Result<usize, String> {
+        if data.len() < 4 || &data[..4] != b"SBI\0" {
+            return Err("not an SBI file".into());
+        }
+        let mut bad = vec![];
+        let mut at = 4;
+        while at + 4 <= data.len() {
+            let (m, s, f) = (from_bcd(data[at]), from_bcd(data[at + 1]), from_bcd(data[at + 2]));
+            let len = match data[at + 3] {
+                1 => 10,
+                2 | 3 => 3,
+                k => return Err(format!("SBI: unknown entry format {}", k)),
+            };
+            bad.push(msf_to_abs(m, s, f));
+            at += 4 + len;
+        }
+        if at != data.len() {
+            return Err("SBI: truncated".into());
+        }
+        bad.sort_unstable();
+        bad.dedup();
+        self.bad_q = bad;
+        Ok(self.bad_q.len())
+    }
+
+    /// The sector's subchannel Q checksum is bad (the drive ignores it).
+    pub fn bad_q(&self, abs: u32) -> bool {
+        self.bad_q.binary_search(&abs).is_ok()
     }
 
     /// A raw single-file image without a cue sheet (.bin 2352 or .iso 2048).

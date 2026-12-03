@@ -258,7 +258,7 @@ pub fn classify(name: &str, size: usize) -> Kind {
     match ext(name).as_str() {
         "mcr" | "mcd" | "gme" | "vmp" | "mc" | "srm" | "mcs" => Kind::MemCard,
         "psxstate" => Kind::State,
-        "cue" | "iso" | "img" | "exe" | "psx" | "psexe" | "ps-exe" => Kind::Game,
+        "cue" | "iso" | "img" | "sbi" | "exe" | "psx" | "psexe" | "ps-exe" => Kind::Game,
         // A 512 KiB file can't be a disc image (not a multiple of 2352/2048
         // sectors that make sense) - it's a BIOS dump.
         _ if size == BIOS_SIZE => Kind::Bios,
@@ -300,6 +300,18 @@ fn basename(path: &str) -> String {
 
 /// Turn a set of user-selected files into something bootable.
 pub fn load_files(mut files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
+    // an .sbi file (LibCrypt subchannel data) goes with the disc
+    let sbi = files.iter().position(|(n, _)| ext(n) == "sbi").map(|i| files.swap_remove(i));
+    match (load_game(files)?, sbi) {
+        (Loaded::Disc(mut disc, name), Some((sbi_name, data))) => {
+            disc.load_sbi(&data).map_err(|e| format!("{}: {}", sbi_name, e))?;
+            Ok(Loaded::Disc(disc, name))
+        }
+        (loaded, _) => Ok(loaded),
+    }
+}
+
+fn load_game(mut files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
     if files.is_empty() {
         return Err("no files selected".into());
     }
@@ -349,6 +361,18 @@ pub fn load_files(mut files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_sbi_file_goes_with_its_disc() {
+        let cue = b"FILE \"g.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n".to_vec();
+        let bin = vec![0u8; 2352 * 300];
+        let sbi = vec![b'S', b'B', b'I', 0, 0x00, 0x03, 0x00, 3, 0, 0, 0];
+        let files = vec![("g.cue".to_string(), cue), ("g.bin".to_string(), bin), ("g.sbi".to_string(), sbi)];
+        let Ok(Loaded::Disc(disc, _)) = load_files(files) else { panic!("disc expected") };
+        assert!(disc.bad_q(225) && !disc.bad_q(224));
+        let bad = vec![("g.cue".to_string(), vec![]), ("x.sbi".to_string(), b"nope".to_vec())];
+        assert!(load_files(bad).is_err());
+    }
 
     #[test]
     fn touch_stick_offsets_and_bytes() {

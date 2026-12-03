@@ -68,7 +68,13 @@ fn disc(args: &[String]) -> Option<Disc> {
         let dir = Path::new(&cue).parent().unwrap().to_path_buf();
         let datas: Vec<Vec<u8>> = sheet.files.iter().map(|f| std::fs::read(dir.join(f)).expect("read bin")).collect();
         let sizes: Vec<u64> = datas.iter().map(|d| d.len() as u64).collect();
-        return Some(Disc::from_cue(&sheet, &sizes, Box::new(MemReader(datas))).expect("disc"));
+        let mut disc = Disc::from_cue(&sheet, &sizes, Box::new(MemReader(datas))).expect("disc");
+        // LibCrypt subchannel data next to the cue sheet, if any
+        if let Ok(sbi) = std::fs::read(Path::new(&cue).with_extension("sbi")) {
+            let n = disc.load_sbi(&sbi).expect("bad .sbi file");
+            eprintln!("[ps1wasm-run] {} LibCrypt sectors from the .sbi file", n);
+        }
+        return Some(disc);
     }
     let bin = arg(args, "--bin")?;
     let data = std::fs::read(&bin).expect("read bin");
