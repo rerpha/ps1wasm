@@ -37,6 +37,8 @@ const BUOY: (i32, i32) = (150, 640);
 const MAX_ROCKS: usize = 96;
 const SPOTS: [(i32, i32); 7] = [(120, 1820), (210, 1560), (90, 1330), (200, 980), (120, 820), (230, 520), (110, 330)];
 const HOLD: usize = 6;
+/// Half-width of the reel's green arc (1/256 turns).
+const REEL_ARC: i32 = 24;
 const PANIC_MAX: i32 = 1000;
 
 /// Fish: name, and whether it's one of the wrong ones.
@@ -434,16 +436,17 @@ impl Game {
 
     fn fish(&mut self, press: u16) {
         let Some(mut r) = self.reel else { return };
-        r.needle = (r.needle + 4 + r.hits as i32 * 2) & 255;
+        r.needle = (r.needle + 2 + r.hits as i32) & 255;
         if press & btn::TRIANGLE != 0 {
             let d = ((r.needle - r.arc + 128) & 255) - 128;
-            if d.abs() <= 14 {
+            // a little beyond the drawn arc still counts
+            if d.abs() <= REEL_ARC + 4 {
                 r.hits += 1;
                 r.arc = (r.arc + 70 + self.rng.below(100)) & 255;
                 spu::play(V_BELL, assets::BELL, 0x1400, 0x1000);
             } else {
                 r.misses += 1;
-                self.panic = (self.panic + 60).min(PANIC_MAX);
+                self.panic = (self.panic + 40).min(PANIC_MAX);
                 spu::play(V_CRUNCH, assets::CRUNCH, 0x1000, 0x1400);
             }
         }
@@ -948,8 +951,8 @@ impl Game {
         for k in 0..32 {
             let a = k * 8;
             let d = ((a - r.arc + 128) & 255) - 128;
-            let c = if d.abs() <= 14 { rgb(90, 230, 110) } else { rgb(70, 70, 80) };
-            let w = if d.abs() <= 14 { 3 } else { 1 };
+            let c = if d.abs() <= REEL_ARC { rgb(90, 230, 110) } else { rgb(70, 70, 80) };
+            let w = if d.abs() <= REEL_ARC { 3 } else { 1 };
             for k in 0..w {
                 let rr = rad + 1 - k;
                 let (p, q) = ((cx + rr * cos(a) / 4096, cy + rr * sin(a) / 4096), (cx + rr * cos(a + 8) / 4096, cy + rr * sin(a + 8) / 4096));
