@@ -1,6 +1,6 @@
 //! ps1wasm-run: headless emulator runner for automated testing.
 //!
-//!   ps1wasm-run [--bios BIOS] [--exe FILE | --cue FILE | --bin FILE] [--frames N]
+//!   ps1wasm-run [--bios BIOS] [--exe FILE | --cue FILE | --bin FILE (.bin/.iso/.chd/.pbp/.ecm)] [--frames N]
 //!           [--vram OUT.png] [--screen OUT.png] [--compare-vram REF.png [--region X,Y,W,H] [--diff OUT.png]]
 //!           [--pixel X,Y[;X,Y...]] [--peek ADDR:WORDS] [--trace-cd]
 //!           [--input MASK@FROM-TO[;...]] [--screen-every N --screen-prefix PATH]
@@ -77,7 +77,17 @@ fn disc(args: &[String]) -> Option<Disc> {
         return Some(disc);
     }
     let bin = arg(args, "--bin")?;
-    let data = std::fs::read(&bin).expect("read bin");
+    let mut data = std::fs::read(&bin).expect("read bin");
+    let lower = bin.to_lowercase();
+    if lower.ends_with(".chd") {
+        return Some(ps1wasm_formats::open_chd(data).expect("CHD"));
+    }
+    if lower.ends_with(".pbp") {
+        return Some(ps1wasm_formats::open_pbp(std::rc::Rc::new(data), 0).expect("PBP"));
+    }
+    if lower.ends_with(".ecm") {
+        data = ps1wasm_formats::unecm(&data).expect("ECM");
+    }
     let n = data.len() as u64;
     Some(Disc::from_single(n, n.is_multiple_of(2352), Box::new(MemReader(vec![data]))).expect("disc"))
 }

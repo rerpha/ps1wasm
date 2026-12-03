@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 ps1wasm-core = { path = "../core" }
+ps1wasm-formats = { path = "../formats", features = ["write"] }
 png = "0.17"
 
 [[bin]]

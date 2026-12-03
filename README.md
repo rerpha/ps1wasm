@@ -39,7 +39,13 @@ real-hardware test suites.
 ## Using it
 
 - Drop a BIOS and a game anywhere on the page, or use the buttons. Games:
-  a `.cue` with its `.bin` files, a `.bin`/`.iso`, or a PS-X executable.
+  a `.cue` with its `.bin` files (plus `.sbi` for LibCrypt-protected
+  discs), a `.chd`, a `.pbp` (made from your own disc; encrypted PSN eboots
+  aren't supported), a `.bin`/`.iso`, a `.bin.ecm`, or a PS-X executable.
+- Multi-disc games: load the next disc while the game runs to change
+  discs (multi-disc `.pbp` files get a 💿 button).
+- Controllers: DualShock or digital pad, Sony Mouse, GunCon (aim with the
+  pointer), neGcon; up to four players with the multitap (Settings).
 - **Use OpenBIOS** loads a bundled open-source BIOS, which works for
   homebrew; commercial games may not boot with it.
 - Controls: keyboard (remappable in Settings), gamepads, or on-screen touch

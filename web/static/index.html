@@ -271,9 +271,9 @@
           <div class="num">2</div>
           <div class="body">
             <div class="title">Game</div>
-            <div class="status" id="game-status">.cue with its .bin file(s) (and .sbi if it has one), a .bin/.iso image, or a PS-X executable (.exe / .ps-exe)</div>
+            <div class="status" id="game-status">.cue with its .bin file(s) (and .sbi if it has one), a .chd, .pbp, .bin/.iso or .ecm image, or a PS-X executable (.exe / .ps-exe)</div>
           </div>
-          <label class="btn">Choose…<input type="file" id="game-input" multiple accept=".cue,.bin,.img,.iso,.sbi,.exe,.psx,.psexe,.ps-exe"></label>
+          <label class="btn">Choose…<input type="file" id="game-input" multiple accept=".cue,.bin,.img,.iso,.chd,.pbp,.ecm,.sbi,.exe,.psx,.psexe,.ps-exe"></label>
         </div>
 
         <div class="actions">
@@ -301,6 +301,7 @@
     <button class="btn" id="btn-pause" title="Pause (Esc)">⏸ Pause</button>
     <button class="btn" id="btn-reset" title="Reset">↻ Reset</button>
     <button class="btn" id="btn-eject" title="Close game">⏏ Close</button>
+    <button class="btn hidden" id="btn-disc" title="Change to the next disc of this game">💿 Disc 1</button>
     <div class="sep"></div>
     <select id="slot" title="Save-state slot">
       <option value="1">Slot 1</option><option value="2">Slot 2</option>

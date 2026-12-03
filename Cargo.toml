@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "web", "cli"]
+members = ["core", "formats", "web", "cli"]
 exclude = ["demos"]
 
 [profile.release]

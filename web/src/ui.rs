@@ -219,6 +219,7 @@ fn start_card(app: &Shared) {
 }
 
 fn toolbar(app: &Shared) {
+    on_app(app, "btn-disc", "click", |a| a.next_pbp_disc());
     on_app(app, "btn-pause", "click", |a| {
         let p = !a.paused;
         a.set_paused(p);

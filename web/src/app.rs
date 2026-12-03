@@ -103,6 +103,9 @@ pub(crate) struct App {
     pub(crate) swap: Option<(ps1wasm_core::disc::Disc, u32)>,
     /// Mouse buttons held over the screen, as pad bits (mouse, lightgun).
     pub(crate) mouse_buttons: u16,
+    /// The running game is a multi-disc PBP: its discs, and the one in.
+    pub(crate) pbp: logic::PbpDiscs,
+    pub(crate) pbp_disc: usize,
 }
 
 pub(crate) type Shared = Rc<RefCell<App>>;
@@ -142,6 +145,8 @@ impl App {
             led: false,
             swap: None,
             mouse_buttons: 0,
+            pbp: None,
+            pbp_disc: 0,
         }
     }
 
@@ -491,6 +496,30 @@ impl App {
         toast(&format!("Starting {}", what), "ok");
     }
 
+    /// Remember a multi-disc PBP (or forget it) and show the disc button.
+    pub(crate) fn set_pbp(&mut self, pbp: logic::PbpDiscs) {
+        show("btn-disc", pbp.is_some());
+        self.pbp = pbp;
+        self.pbp_disc = 0;
+        set_text("btn-disc", "💿 Disc 1");
+    }
+
+    /// The next disc of a multi-disc PBP goes in (lid open, then closed).
+    pub(crate) fn next_pbp_disc(&mut self) {
+        let Some((data, n)) = self.pbp.clone() else { return };
+        let next = (self.pbp_disc + 1) % n;
+        match ps1wasm_formats::open_pbp(data, next) {
+            Ok(disc) => {
+                self.psx.open_lid();
+                self.swap = Some((disc, 60));
+                self.pbp_disc = next;
+                set_text("btn-disc", &format!("💿 Disc {}", next + 1));
+                toast(&format!("Disc {} of {} in", next + 1, n), "ok");
+            }
+            Err(e) => toast(&e, "bad"),
+        }
+    }
+
     pub(crate) fn eject(&mut self) {
         self.save_cards(true);
         self.running = false;
@@ -500,6 +529,7 @@ impl App {
         }
         self.game = None;
         self.title = None;
+        self.set_pbp(None);
         self.led = false;
         set_class("led", "on", false);
         let _ = document().body().unwrap().class_list().remove_1("analog");
@@ -698,8 +728,8 @@ pub(crate) fn handle_files(app: &Shared, files: Vec<(String, Vec<u8>)>, force_bi
     if remember {
         remember_game(app, &title_guess, &game_files);
     }
-    match logic::load_files(game_files) {
-        Ok(loaded) => {
+    match logic::load_files_pbp(game_files) {
+        Ok((loaded, pbp)) => {
             let name = match &loaded {
                 Loaded::Disc(_, n) | Loaded::Exe(_, n) => n.clone(),
             };
@@ -710,6 +740,7 @@ pub(crate) fn handle_files(app: &Shared, files: Vec<(String, Vec<u8>)>, force_bi
             // close it on the new one a second later), as for multi-disc
             // games; anything else replaces the running game
             let disc_running = a.running && a.game.is_none() && a.title.is_some();
+            a.set_pbp(pbp);
             let loaded = match loaded {
                 Loaded::Disc(disc, _) if disc_running => {
                     a.psx.open_lid();

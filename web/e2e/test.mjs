@@ -127,6 +127,12 @@ check(await page.$eval('#step-bios', e => e.classList.contains('done')), 'BIOS s
 await dropFiles([testFile('demo.cue'), testFile('demo.bin')]);
 check(await waitFor(async () => (await visible('#toolbar')), 8000), 'dropping .cue + .bin auto-starts the game');
 check(await waitFor(demoOnScreen, 60000), 'disc booted through the BIOS and rendered');
+// the same disc as .chd, .pbp and .bin.ecm (picked like any game)
+for (const f of ['demo.chd', 'demo.pbp', 'demo.bin.ecm']) {
+  await page.click('#btn-eject');
+  await page.setInputFiles('#game-input', testFile(f));
+  check(await waitFor(demoOnScreen, 60000), `${f} boots through the BIOS`);
+}
 // another disc while a disc game runs: a disc change, not a reboot
 await dropFiles([testFile('demo.cue'), testFile('demo.bin')]);
 check(await toastSeen(/Disc changed/), 'dropping a disc while one runs changes discs');

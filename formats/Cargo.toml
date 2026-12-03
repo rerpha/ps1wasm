@@ -1,0 +1,19 @@
+[package]
+name = "ps1wasm-formats"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/rerpha/ps1wasm"
+description = "Disc image containers for ps1wasm: CHD, PBP (PSISOIMG) and ECM"
+
+[dependencies]
+ps1wasm-core = { path = "../core" }
+chd = { version = "0.4", default-features = false, features = ["std", "cd_full"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[features]
+# writers for test content (make.rs)
+write = ["chd/encode"]
+
+[dev-dependencies]
+chd = { version = "0.4", default-features = false, features = ["std", "cd_full", "encode"] }

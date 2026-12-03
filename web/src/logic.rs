@@ -258,7 +258,7 @@ pub fn classify(name: &str, size: usize) -> Kind {
     match ext(name).as_str() {
         "mcr" | "mcd" | "gme" | "vmp" | "mc" | "srm" | "mcs" => Kind::MemCard,
         "psxstate" => Kind::State,
-        "cue" | "iso" | "img" | "sbi" | "exe" | "psx" | "psexe" | "ps-exe" => Kind::Game,
+        "cue" | "iso" | "img" | "sbi" | "chd" | "pbp" | "ecm" | "exe" | "psx" | "psexe" | "ps-exe" => Kind::Game,
         // A 512 KiB file can't be a disc image (not a multiple of 2352/2048
         // sectors that make sense) - it's a BIOS dump.
         _ if size == BIOS_SIZE => Kind::Bios,
@@ -289,6 +289,9 @@ pub enum Loaded {
     Exe(Vec<u8>, String),
 }
 
+/// A multi-disc PBP: the file and its disc count (for changing discs).
+pub type PbpDiscs = Option<(std::rc::Rc<Vec<u8>>, usize)>;
+
 fn ext(name: &str) -> String {
     let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
     file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
@@ -299,15 +302,39 @@ fn basename(path: &str) -> String {
 }
 
 /// Turn a set of user-selected files into something bootable.
-pub fn load_files(mut files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
+pub fn load_files(files: Vec<(String, Vec<u8>)>) -> Result<Loaded, String> {
+    load_files_pbp(files).map(|(l, _)| l)
+}
+
+/// Like `load_files`, also returning the discs of a multi-disc PBP.
+pub fn load_files_pbp(mut files: Vec<(String, Vec<u8>)>) -> Result<(Loaded, PbpDiscs), String> {
+    // ECM-packed images become the image they were (game.bin.ecm -> game.bin)
+    for (name, data) in files.iter_mut() {
+        if ext(name) == "ecm" {
+            *data = ps1wasm_formats::unecm(data).map_err(|e| format!("{}: {}", name, e))?;
+            name.truncate(name.len() - 4);
+        }
+    }
     // an .sbi file (LibCrypt subchannel data) goes with the disc
     let sbi = files.iter().position(|(n, _)| ext(n) == "sbi").map(|i| files.swap_remove(i));
-    match (load_game(files)?, sbi) {
+    let (loaded, pbp) = if let Some(i) = files.iter().position(|(n, _)| ext(n) == "chd") {
+        let (name, data) = files.swap_remove(i);
+        (Loaded::Disc(ps1wasm_formats::open_chd(data).map_err(|e| format!("{}: {}", name, e))?, name), None)
+    } else if let Some(i) = files.iter().position(|(n, _)| ext(n) == "pbp") {
+        let (name, data) = files.swap_remove(i);
+        let data = std::rc::Rc::new(data);
+        let n = ps1wasm_formats::pbp_disc_count(&data).map_err(|e| format!("{}: {}", name, e))?;
+        let disc = ps1wasm_formats::open_pbp(data.clone(), 0).map_err(|e| format!("{}: {}", name, e))?;
+        (Loaded::Disc(disc, name), (n > 1).then_some((data, n)))
+    } else {
+        (load_game(files)?, None)
+    };
+    match (loaded, sbi) {
         (Loaded::Disc(mut disc, name), Some((sbi_name, data))) => {
             disc.load_sbi(&data).map_err(|e| format!("{}: {}", sbi_name, e))?;
-            Ok(Loaded::Disc(disc, name))
+            Ok((Loaded::Disc(disc, name), pbp))
         }
-        (loaded, _) => Ok(loaded),
+        (loaded, _) => Ok((loaded, pbp)),
     }
 }
 
