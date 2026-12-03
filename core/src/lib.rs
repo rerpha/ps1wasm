@@ -204,6 +204,40 @@ impl Psx {
         }
     }
 
+    /// Plug a device into controller port `port`.
+    pub fn set_device(&mut self, port: usize, device: pad::Device) {
+        if let Some(p) = self.bus.sio.ports.get_mut(port) {
+            p.pad.device = device;
+            p.pad.mouse_motion = (0, 0);
+            p.pad.gun = None;
+        }
+    }
+
+    /// Mouse motion (in mouse counts) for a mouse on `port`.
+    pub fn mouse_move(&mut self, port: usize, dx: i32, dy: i32) {
+        if let Some(p) = self.bus.sio.ports.get_mut(port) {
+            p.pad.mouse_motion.0 = (p.pad.mouse_motion.0 + dx).clamp(-4096, 4096);
+            p.pad.mouse_motion.1 = (p.pad.mouse_motion.1 + dy).clamp(-4096, 4096);
+        }
+    }
+
+    /// Aim a lightgun on `port` at (`u`, `v`) of the displayed picture
+    /// (0..1 each), or off screen. Converted to what the GunCon reports: 8 MHz
+    /// clocks since hsync and scanlines since vsync, through the game's
+    /// display range (GP1(06h)/GP1(07h); psx-spx "GunCon").
+    pub fn aim_gun(&mut self, port: usize, at: Option<(f64, f64)>) {
+        let g = &self.bus.gpu;
+        let video_hz = if g.pal { 53_203_425.0 } else { 53_693_175.0 };
+        let aim = at.filter(|&(u, v)| (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v)).map(|(u, v)| {
+            let clk = g.h_start as f64 + u * (g.h_end as f64 - g.h_start as f64);
+            let line = g.v_start as f64 + v * (g.v_end as f64 - g.v_start as f64);
+            ((clk * 8_000_000.0 / video_hz) as u16, line as u16)
+        });
+        if let Some(p) = self.bus.sio.ports.get_mut(port) {
+            p.pad.gun = aim;
+        }
+    }
+
     /// Move generated audio (44.1 kHz interleaved stereo) into `out`.
     pub fn take_audio(&mut self, out: &mut Vec<i16>) {
         out.extend_from_slice(&self.bus.spu.output);

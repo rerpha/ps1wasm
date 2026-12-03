@@ -38,6 +38,7 @@
   .screen-wrap.stretch canvas { object-fit: fill; }
   .screen-wrap canvas { width: 100%; height: 100%; display: block; object-fit: contain; image-rendering: pixelated; }
   .screen-wrap.smooth canvas { image-rendering: auto; }
+  .screen-wrap.aim canvas { cursor: crosshair; }
   .screen-wrap:fullscreen { border-radius: 0; aspect-ratio: auto; }
 
   /* start card */
@@ -358,7 +359,9 @@
       <select id="opt-aspect"><option value="4:3">4:3 (original)</option><option value="stretch">Stretch to fill</option></select></div>
     <h3>Controller</h3>
     <div class="opt"><span>Controller type</span>
-      <select id="opt-pad"><option value="dualshock">DualShock (analog)</option><option value="digital">Digital pad</option></select></div>
+      <select id="opt-pad"><option value="dualshock">DualShock (analog)</option><option value="digital">Digital pad</option><option value="mouse">Mouse (click the screen)</option><option value="guncon">GunCon lightgun (aim with the pointer)</option><option value="negcon">neGcon (twist = left stick)</option></select></div>
+    <div class="opt"><span>Players</span>
+      <select id="opt-players"><option value="1">1</option><option value="2">2 (gamepad 2 on port 2)</option><option value="4">Up to 4 (multitap on port 1)</option></select></div>
     <div class="opt"><span>Gamepads</span><span id="gamepad-status" style="color:var(--dim)">Press any button on a gamepad</span></div>
     <h3>Keyboard</h3>
     <table class="keys"><tbody id="keymap"></tbody></table>

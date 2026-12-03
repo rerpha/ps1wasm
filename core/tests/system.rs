@@ -414,3 +414,22 @@ fn gpustat_interlace_field_bit_is_set_when_not_interlaced() {
     io_w(&mut p, 0x1814, 0x0800_0001); // 320x240, not interlaced
     assert_ne!(io_r(&mut p, 0x1814) & (1 << 13), 0);
 }
+
+#[test]
+fn guncon_aim_follows_the_display_range() {
+    use ps1wasm_core::pad::Device;
+    let mut p = Psx::new();
+    p.set_device(0, Device::GunCon);
+    io_w(&mut p, 0x1814, 0x0600_0000 | 0x260 | (0xC60 << 12)); // h range
+    io_w(&mut p, 0x1814, 0x0700_0000 | 0x10 | (0x100 << 10)); // v range
+    p.aim_gun(0, Some((0.0, 0.0)));
+    let gun = |p: &Psx| p.bus.sio.ports[0].pad.gun;
+    // 0x260 video clocks at 53.69 MHz = 90 clocks of 8 MHz; line 16
+    assert_eq!(gun(&p), Some((90, 16)));
+    p.aim_gun(0, Some((0.5, 0.5)));
+    let (x, y) = gun(&p).unwrap();
+    assert_eq!(y, 0x88, "centre line");
+    assert!((280..=285).contains(&x), "centre x {}", x);
+    p.aim_gun(0, Some((1.2, 0.5)));
+    assert_eq!(gun(&p), None, "off the picture: no light");
+}

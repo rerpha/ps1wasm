@@ -22,7 +22,7 @@ web-sys = { version = "0.3", features = [
   "AudioDestinationNode", "AudioNode", "AudioScheduledSourceNode", "BaseAudioContext",
   "Storage", "Navigator", "Gamepad", "GamepadButton", "Performance",
   "CssStyleDeclaration", "console",
-  "DragEvent", "DataTransfer", "MouseEvent", "HtmlDialogElement", "HtmlSelectElement",
+  "DragEvent", "DataTransfer", "MouseEvent", "DomRect", "HtmlDialogElement", "HtmlSelectElement",
   "HtmlAnchorElement", "Url", "BlobPropertyBag", "GainNode", "AudioParam", "DomTokenList",
   "IdbFactory", "IdbDatabase", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction",
   "IdbTransactionMode", "IdbObjectStore", "DomStringList", "DomException", "IdbVersionChangeEvent",

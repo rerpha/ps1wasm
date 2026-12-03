@@ -34,6 +34,40 @@ enum Target {
     Pad,
     Card,
     Ignored,
+    /// Multitap: all four slots at once (method 1).
+    TapLong,
+    /// Multitap: the short reply to a request repeated too soon.
+    TapGarbage,
+    /// Multitap: slot B, C or D addressed directly (method 2).
+    TapSlot(u8),
+}
+
+/// What the multitap answered last (method 1 alternates; psx-spx).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum TapReply {
+    #[default]
+    SlotA,
+    Long,
+    Garbage,
+}
+
+/// A multitap (SCPH-1070) in a controller port: slot A is the port's own
+/// pad and card; slots B-D hold more controllers (no extra memory cards).
+#[derive(Debug, Clone, Default)]
+pub struct Multitap {
+    /// Slots B, C, D.
+    pub slots: [TapSlot; 3],
+    /// The previous access asked for the long reply (third byte 01h).
+    req: bool,
+    last: TapReply,
+    reply: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TapSlot {
+    pub connected: bool,
+    pub buttons: u16,
+    pub pad: Pad,
 }
 
 #[derive(Debug, Clone)]
@@ -167,10 +201,32 @@ impl MemCard {
     }
 }
 
+/// What is plugged into the controller port (psx-spx "Controllers").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Device {
+    /// Digital pad or DualShock (see `Pad::dualshock`).
+    #[default]
+    Pad,
+    /// Sony Mouse (ID 5A12h): left/right buttons and motion.
+    Mouse,
+    /// Namco GunCon lightgun (ID 5A63h): trigger, A, B and the aim.
+    GunCon,
+    /// Namco neGcon (ID 5A23h): twist steering and analog I/II/L.
+    NeGcon,
+}
+
 /// Controller state: digital pad or DualShock (SCPH-1200) with analog,
-/// config mode and the config command set (psx-spx "Controllers").
+/// config mode and the config command set, or a mouse, lightgun or
+/// neGcon (psx-spx "Controllers").
 #[derive(Debug, Clone)]
 pub struct Pad {
+    /// The device plugged in (set by the frontend, not saved in states).
+    pub device: Device,
+    /// Mouse motion not yet reported (x, y).
+    pub mouse_motion: (i32, i32),
+    /// Lightgun aim as (8 MHz clocks since hsync, scanline), None = off
+    /// screen (see `Psx::aim_gun`).
+    pub gun: Option<(u16, u16)>,
     /// DualShock (analog-capable) rather than a plain digital pad.
     pub dualshock: bool,
     /// Analog mode active (ID 0x73) - switched by games or the Analog button.
@@ -190,6 +246,9 @@ pub struct Pad {
 impl Default for Pad {
     fn default() -> Self {
         Pad {
+            device: Device::Pad,
+            mouse_motion: (0, 0),
+            gun: None,
             dualshock: true,
             analog: false,
             locked: false,
@@ -222,7 +281,39 @@ impl Pad {
         self.analog
     }
 
-    fn poll_response(&self, buttons: u16) -> Vec<u8> {
+    fn poll_response(&mut self, buttons: u16) -> Vec<u8> {
+        use self::buttons as k;
+        match self.device {
+            Device::Pad => {}
+            Device::Mouse => {
+                // buttons: bit 10 right, 11 left (0 = pressed), 8-9 zero
+                let mut hi = 0xF0u8;
+                if buttons & k::CROSS == 0 {
+                    hi |= 0x08; // left button released
+                }
+                if buttons & k::CIRCLE == 0 {
+                    hi |= 0x04; // right button released
+                }
+                let (dx, dy) = (self.mouse_motion.0.clamp(-128, 127), self.mouse_motion.1.clamp(-128, 127));
+                self.mouse_motion.0 -= dx;
+                self.mouse_motion.1 -= dy;
+                return vec![0x12, 0x5A, 0xFF, hi, dx as u8, dy as u8];
+            }
+            Device::GunCon => {
+                // A = Start, trigger = Circle, B = Cross positions
+                let b = !(buttons & (k::START | k::CIRCLE | k::CROSS));
+                let (x, y) = self.gun.unwrap_or((0x0001, 0x000A)); // "no light"
+                return vec![0x63, 0x5A, b as u8, (b >> 8) as u8, x as u8, (x >> 8) as u8, y as u8, (y >> 8) as u8];
+            }
+            Device::NeGcon => {
+                // Start, d-pad, R (R1), B (Triangle), A (Circle); the rest 1
+                let keep = k::START | k::UP | k::RIGHT | k::DOWN | k::LEFT | k::R1 | k::TRIANGLE | k::CIRCLE;
+                let b = !(buttons & keep);
+                // twist from the left stick; I, II, L from Cross, Square, L1
+                let full = |m: u16| if buttons & m != 0 { 0xFF } else { 0x00 };
+                return vec![0x23, 0x5A, b as u8, (b >> 8) as u8, self.sticks[2], full(k::CROSS), full(k::SQUARE), full(k::L1)];
+            }
+        }
         let b = !buttons;
         let mut r = vec![self.id(), 0x5A, b as u8, (b >> 8) as u8];
         if self.config || (self.analog && self.dualshock) {
@@ -236,6 +327,14 @@ impl Pad {
     fn begin(&mut self, cmd: u8, buttons: u16) -> Option<&[u8]> {
         self.cmd = cmd;
         let cfg = self.config;
+        if self.device != Device::Pad {
+            // these only answer the poll command
+            if cmd != 0x42 {
+                return None;
+            }
+            self.resp = self.poll_response(buttons);
+            return Some(&self.resp);
+        }
         self.resp = match cmd {
             0x42 => self.poll_response(buttons),
             0x43 if self.dualshock => {
@@ -292,11 +391,13 @@ pub struct Port {
     pub pad_connected: bool,
     pub pad: Pad,
     pub card: Option<MemCard>,
+    /// A multitap between the port and its devices (set by the frontend).
+    pub tap: Option<Box<Multitap>>,
 }
 
 impl Default for Port {
     fn default() -> Self {
-        Port { buttons: 0, pad_connected: true, pad: Pad::default(), card: Some(MemCard::formatted()) }
+        Port { buttons: 0, pad_connected: true, pad: Pad::default(), card: Some(MemCard::formatted()), tap: None }
     }
 }
 
@@ -448,19 +549,80 @@ impl Sio0 {
         let p = self.port();
         if self.target == Target::None {
             self.step = 0;
-            self.target = match tx {
-                0x01 if self.ports[p].pad_connected => Target::Pad,
-                0x81 if self.ports[p].card.is_some() => Target::Card,
+            let port = &mut self.ports[p];
+            self.target = match (tx, port.tap.as_mut()) {
+                (0x01, None) if port.pad_connected => Target::Pad,
+                (0x81, _) if port.card.is_some() => Target::Card,
+                // multitap: slot A must hold a controller for anything
+                (0x01, Some(tap)) if port.pad_connected => {
+                    let kind = match (tap.req, tap.last) {
+                        (false, _) => TapReply::SlotA,
+                        (true, TapReply::Long) => TapReply::Garbage,
+                        (true, _) => TapReply::Long,
+                    };
+                    tap.last = kind;
+                    tap.req = false;
+                    match kind {
+                        TapReply::SlotA => Target::Pad,
+                        TapReply::Long => Target::TapLong,
+                        TapReply::Garbage => Target::TapGarbage,
+                    }
+                }
+                (0x02..=0x04, Some(tap)) if tap.slots[tx as usize - 2].connected => Target::TapSlot(tx - 2),
                 _ => Target::Ignored,
             };
             return match self.target {
-                Target::Pad | Target::Card => (0xFF, true),
-                _ => (0xFF, false),
+                Target::Ignored | Target::None => (0xFF, false),
+                _ => (0xFF, true),
             };
         }
         self.step += 1;
         let step = self.step;
+        // the third byte of a slot A access requests the long reply next
+        if step == 2 && matches!(self.target, Target::Pad | Target::TapLong | Target::TapGarbage) {
+            if let Some(tap) = self.ports[p].tap.as_mut() {
+                tap.req = tx == 0x01;
+            }
+        }
         let r = match self.target {
+            Target::TapLong | Target::TapGarbage => {
+                let port = &mut self.ports[p];
+                let tap = port.tap.as_mut().unwrap();
+                if step == 1 {
+                    // 5A80h, then 4 halfwords per slot: its own reply padded
+                    // with FFh, all FFh for an empty slot
+                    let mut r = vec![0x80, 0x5A];
+                    let a = port.pad.begin(tx, port.buttons).map(|r| r.to_vec()).unwrap_or_default();
+                    let mut slot = |resp: Vec<u8>| {
+                        let mut b = resp;
+                        b.resize(8, 0xFF);
+                        r.extend_from_slice(&b[..8]);
+                    };
+                    slot(a);
+                    for s in tap.slots.iter_mut() {
+                        let resp = if s.connected { s.pad.begin(0x42, s.buttons).map(|r| r.to_vec()).unwrap_or_default() } else { vec![] };
+                        slot(resp);
+                    }
+                    if self.target == Target::TapGarbage {
+                        r.truncate(3); // 80h, 5Ah, slot A's ID LSB, then stop
+                    }
+                    tap.reply = r;
+                }
+                let i = step - 1;
+                (tap.reply.get(i).copied().unwrap_or(0xFF), i + 1 < tap.reply.len())
+            }
+            Target::TapSlot(n) => {
+                let slot = &mut self.ports[p].tap.as_mut().unwrap().slots[n as usize];
+                if step == 1 {
+                    let buttons = slot.buttons;
+                    match slot.pad.begin(tx, buttons) {
+                        Some(r) => (r[0], r.len() > 1),
+                        None => (0xFF, false),
+                    }
+                } else {
+                    slot.pad.byte(step - 1, tx)
+                }
+            }
             Target::Pad => {
                 let port = &mut self.ports[p];
                 if step == 1 {
@@ -526,6 +688,8 @@ impl Sio0 {
             Target::Pad => 1,
             Target::Card => 2,
             Target::Ignored => 3,
+            // (multitap transfers are microseconds long: not kept in states)
+            Target::TapLong | Target::TapGarbage | Target::TapSlot(_) => 3,
         };
         s.u8(&mut t);
         self.target = match t {
@@ -589,6 +753,93 @@ mod tests {
         let lo = !(buttons::START | buttons::LEFT) as u8;
         assert_eq!(r.xfer(0x00), (lo, true));
         assert_eq!(r.xfer(0x00), (!(buttons::CROSS >> 8) as u8, false), "last byte: no ack");
+        r.deselect();
+    }
+
+    #[test]
+    fn mouse_reports_buttons_and_motion() {
+        let mut r = Rig::new();
+        r.s.ports[0].pad.device = Device::Mouse;
+        r.s.ports[0].pad.mouse_motion = (200, -5);
+        r.s.ports[0].buttons = buttons::CROSS; // left button
+        let got = transaction(&mut r, &[0x42, 0, 0, 0, 0, 0]);
+        assert_eq!(got, vec![0x12, 0x5A, 0xFF, 0xF4, 127, 0xFB]);
+        // the rest of the motion comes next time
+        assert_eq!(transaction(&mut r, &[0x42, 0, 0, 0, 0, 0])[4], 73);
+        // no config mode on a mouse
+        assert_eq!(transaction(&mut r, &[0x43, 0, 1]), vec![0xFF]);
+    }
+
+    #[test]
+    fn guncon_reports_buttons_and_aim() {
+        let mut r = Rig::new();
+        r.s.ports[0].pad.device = Device::GunCon;
+        r.s.ports[0].buttons = buttons::CIRCLE; // trigger
+        let off = transaction(&mut r, &[0x42, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(off, vec![0x63, 0x5A, 0xFF, 0xDF, 0x01, 0x00, 0x0A, 0x00], "no light");
+        r.s.ports[0].pad.gun = Some((0x123, 0x45));
+        let on = transaction(&mut r, &[0x42, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(&on[4..], &[0x23, 0x01, 0x45, 0x00]);
+    }
+
+    #[test]
+    fn negcon_reports_twist_and_analog_buttons() {
+        let mut r = Rig::new();
+        r.s.ports[0].pad.device = Device::NeGcon;
+        r.s.ports[0].pad.sticks[2] = 0x20;
+        r.s.ports[0].buttons = buttons::CROSS | buttons::START | buttons::SELECT;
+        let got = transaction(&mut r, &[0x42, 0, 0, 0, 0, 0, 0, 0]);
+        // Select isn't on a neGcon; Cross is the analog I button
+        assert_eq!(got, vec![0x23, 0x5A, 0xF7, 0xFF, 0x20, 0xFF, 0x00, 0x00]);
+    }
+
+    fn tap_rig() -> Rig {
+        let mut r = Rig::new();
+        let mut tap = Multitap::default();
+        tap.slots[0].connected = true; // slot B: a pad holding Square
+        tap.slots[0].buttons = buttons::SQUARE;
+        r.s.ports[0].tap = Some(Box::new(tap));
+        r.s.ports[0].buttons = buttons::CROSS; // slot A
+        r
+    }
+
+    #[test]
+    fn multitap_method_1_alternates_slot_a_and_all_slots() {
+        let mut r = tap_rig();
+        let mut req = vec![0x42, 0x01]; // "01 42 01 00": REQ is the third byte
+        req.resize(40, 0);
+        // the request doesn't change this reply: slot A
+        let a = transaction(&mut r, &req);
+        assert_eq!(&a[..4], &[0x41, 0x5A, 0xFF, 0xBF]);
+        // next: 5A80h, then four 8-byte slots
+        let long = transaction(&mut r, &req);
+        assert_eq!(long.len(), 34);
+        assert_eq!(&long[..2], &[0x80, 0x5A]);
+        assert_eq!(&long[2..10], &[0x41, 0x5A, 0xFF, 0xBF, 0xFF, 0xFF, 0xFF, 0xFF], "slot A, padded");
+        assert_eq!(&long[10..14], &[0x41, 0x5A, 0xFF, 0x7F], "slot B");
+        assert!(long[18..].iter().all(|&b| b == 0xFF), "slots C, D empty");
+        // requesting again straight after a long reply: the short garbage
+        assert_eq!(transaction(&mut r, &req), vec![0x80, 0x5A, 0x41]);
+        assert_eq!(transaction(&mut r, &req).len(), 34);
+        // that long reply carried a request too: garbage now (even without
+        // one), then slot A
+        assert_eq!(transaction(&mut r, &[0x42, 0, 0, 0]).len(), 3);
+        assert_eq!(transaction(&mut r, &[0x42, 0, 0, 0]).len(), 4);
+        assert_eq!(transaction(&mut r, &[0x42, 0, 0, 0]).len(), 4);
+    }
+
+    #[test]
+    fn multitap_method_2_addresses_one_slot() {
+        let mut r = tap_rig();
+        r.select(0);
+        assert_eq!(r.xfer(0x02), (0xFF, true), "slot B");
+        assert_eq!(r.xfer(0x42), (0x41, true));
+        assert_eq!(r.xfer(0x00), (0x5A, true));
+        assert_eq!(r.xfer(0x00).0, 0xFF);
+        assert_eq!(r.xfer(0x00).0, 0x7F);
+        r.deselect();
+        r.select(0);
+        assert_eq!(r.xfer(0x03), (0xFF, false), "slot C is empty");
         r.deselect();
     }
 

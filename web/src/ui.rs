@@ -81,6 +81,7 @@ pub fn start() {
     memory_cards(&app);
     touch_controls(&app);
     keyboard(&app);
+    pointer(&app);
     window_events(&app);
     frame_loop(app);
 }
@@ -92,7 +93,9 @@ fn restore(app: &Shared) {
     input("opt-remember").set_checked(s.remember);
     input("volume").set_value(&s.volume.to_string());
     el("opt-aspect").dyn_into::<HtmlSelectElement>().unwrap().set_value(if s.stretch { "stretch" } else { "4:3" });
-    el("opt-pad").dyn_into::<HtmlSelectElement>().unwrap().set_value(if s.dualshock { "dualshock" } else { "digital" });
+    let pad = if s.device != "pad" { s.device.as_str() } else if s.dualshock { "dualshock" } else { "digital" };
+    el("opt-pad").dyn_into::<HtmlSelectElement>().unwrap().set_value(pad);
+    el("opt-players").dyn_into::<HtmlSelectElement>().unwrap().set_value(&s.players.to_string());
     set_class("screen-wrap", "smooth", s.smooth);
     set_class("screen-wrap", "stretch", s.stretch);
     App::render_help(app);
@@ -286,7 +289,19 @@ fn settings(app: &Shared) {
         a.settings.save();
     });
     on_app(app, "opt-pad", "change", |a| {
-        a.settings.dualshock = select_value("opt-pad") == "dualshock";
+        let v = select_value("opt-pad");
+        match v.as_str() {
+            "dualshock" | "digital" => {
+                a.settings.dualshock = v == "dualshock";
+                a.settings.device = "pad".into();
+            }
+            other => a.settings.device = other.into(),
+        }
+        a.apply_pad_type();
+        a.settings.save();
+    });
+    on_app(app, "opt-players", "change", |a| {
+        a.settings.players = select_value("opt-players").parse().unwrap_or(1);
         a.apply_pad_type();
         a.settings.save();
     });
@@ -524,6 +539,77 @@ fn keyboard(app: &Shared) {
 
 /// Drag & drop anywhere, releasing input on blur, and saving memory cards
 /// when the tab is hidden or closed.
+/// Mouse and lightgun on the screen. The mouse captures the pointer on a
+/// click (Esc releases it); the lightgun aims where the pointer is over the
+/// picture: left button trigger, right A, middle B.
+fn pointer(app: &Shared) {
+    use ps1wasm_core::pad::{buttons as k, Device};
+    let canvas = app.borrow().canvas.clone();
+    let device = |app: &Shared| app.borrow().psx.bus.sio.ports[0].pad.device;
+    let bit = |dev: Device, button: i16| match (dev, button) {
+        (Device::Mouse, 0) => k::CROSS, // left
+        (Device::Mouse, 2) => k::CIRCLE, // right
+        (Device::GunCon, 0) => k::CIRCLE, // trigger
+        (Device::GunCon, 2) => k::START, // A
+        (Device::GunCon, 1) => k::CROSS, // B
+        _ => 0,
+    };
+    {
+        let (app, c) = (app.clone(), canvas.clone());
+        on(&canvas.clone().into(), "mousemove", move |e| {
+            let e: web_sys::MouseEvent = e.dyn_into().unwrap();
+            let mut a = app.borrow_mut();
+            match a.psx.bus.sio.ports[0].pad.device {
+                Device::Mouse if document().pointer_lock_element().is_some() => a.psx.mouse_move(0, e.movement_x(), e.movement_y()),
+                Device::GunCon => {
+                    // the picture inside the element (letterboxed unless stretched)
+                    let r = c.get_bounding_client_rect();
+                    let (cw, ch) = (c.width() as f64, c.height() as f64);
+                    let stretch = el("screen-wrap").class_list().contains("stretch");
+                    let s = (r.width() / cw).min(r.height() / ch);
+                    let (w, h) = if stretch { (r.width(), r.height()) } else { (cw * s, ch * s) };
+                    let (x0, y0) = (r.left() + (r.width() - w) / 2.0, r.top() + (r.height() - h) / 2.0);
+                    let at = ((e.client_x() as f64 - x0) / w, (e.client_y() as f64 - y0) / h);
+                    a.psx.aim_gun(0, Some(at));
+                }
+                _ => {}
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        on(&canvas.clone().into(), "mouseleave", move |_| {
+            if device(&app) == Device::GunCon {
+                app.borrow_mut().psx.aim_gun(0, None);
+            }
+        });
+    }
+    {
+        let (app, c) = (app.clone(), canvas.clone());
+        on(&canvas.clone().into(), "mousedown", move |e| {
+            let e: web_sys::MouseEvent = e.dyn_into().unwrap();
+            let dev = device(&app);
+            if dev == Device::Mouse && document().pointer_lock_element().is_none() {
+                c.request_pointer_lock();
+                return;
+            }
+            app.borrow_mut().mouse_buttons |= bit(dev, e.button());
+        });
+    }
+    {
+        let app = app.clone();
+        on(&window().into(), "mouseup", move |e| {
+            let e: web_sys::MouseEvent = e.dyn_into().unwrap();
+            let dev = device(&app);
+            app.borrow_mut().mouse_buttons &= !bit(dev, e.button());
+        });
+    }
+    on(&canvas.into(), "contextmenu", move |e| {
+        // the right button is a game button for the mouse and lightgun
+        e.prevent_default();
+    });
+}
+
 fn window_events(app: &Shared) {
     let w = window();
     on(&w, "dragover", |e| {

@@ -35,6 +35,10 @@ pub(crate) struct Settings {
     pub(crate) smooth: bool,
     pub(crate) stretch: bool,
     pub(crate) dualshock: bool,
+    /// Port 1 device: "pad", "mouse", "guncon" or "negcon".
+    pub(crate) device: String,
+    /// 1, 2 (port 2) or 4 (multitap on port 1).
+    pub(crate) players: u8,
     pub(crate) volume: u32,
     pub(crate) remember: bool,
 }
@@ -47,14 +51,16 @@ impl Settings {
             smooth: get("smooth").as_deref() == Some("1"),
             stretch: get("stretch").as_deref() == Some("1"),
             dualshock: get("dualshock").as_deref() != Some("0"),
+            device: get("device").filter(|d| ["pad", "mouse", "guncon", "negcon"].contains(&d.as_str())).unwrap_or_else(|| "pad".into()),
+            players: get("players").and_then(|v| v.parse().ok()).filter(|p| [1, 2, 4].contains(p)).unwrap_or(1),
             volume: get("volume").and_then(|v| v.parse().ok()).unwrap_or(80),
             remember: get("remember").as_deref() != Some("0"),
         }
     }
     pub(crate) fn save(&self) {
         let s = format!(
-            "smooth={};stretch={};dualshock={};volume={};remember={}",
-            self.smooth as u8, self.stretch as u8, self.dualshock as u8, self.volume, self.remember as u8
+            "smooth={};stretch={};dualshock={};device={};players={};volume={};remember={}",
+            self.smooth as u8, self.stretch as u8, self.dualshock as u8, self.device, self.players, self.volume, self.remember as u8
         );
         if let Some(st) = storage() {
             let _ = st.set_item(K_SETTINGS, &s);
@@ -95,6 +101,8 @@ pub(crate) struct App {
     pub(crate) led: bool,
     /// A disc waiting for the lid to close (disc swap): disc, frames left.
     pub(crate) swap: Option<(ps1wasm_core::disc::Disc, u32)>,
+    /// Mouse buttons held over the screen, as pad bits (mouse, lightgun).
+    pub(crate) mouse_buttons: u16,
 }
 
 pub(crate) type Shared = Rc<RefCell<App>>;
@@ -133,6 +141,7 @@ impl App {
             ctx,
             led: false,
             swap: None,
+            mouse_buttons: 0,
         }
     }
 
@@ -204,11 +213,19 @@ impl App {
     }
 
     // ---------------------------------------------------------- input
-    pub(crate) fn poll_gamepads(&mut self) -> u16 {
-        let mut b = 0u16;
-        let Ok(pads) = window().navigator().get_gamepads() else { return 0 };
+    /// Buttons of up to four gamepads (one per player); sticks go to the
+    /// matching controller.
+    pub(crate) fn poll_gamepads(&mut self) -> [u16; 4] {
+        let mut out = [0u16; 4];
+        let Ok(pads) = window().navigator().get_gamepads() else { return out };
+        let mut player = 0;
+        let mut names = vec![];
         for p in pads.iter() {
             let Ok(gp) = p.dyn_into::<web_sys::Gamepad>() else { continue };
+            if player == 4 {
+                break;
+            }
+            let mut b = 0u16;
             for (i, btn) in gp.buttons().iter().enumerate() {
                 if let Ok(btn) = btn.dyn_into::<web_sys::GamepadButton>() {
                     if btn.pressed() {
@@ -219,17 +236,53 @@ impl App {
             let axes = gp.axes();
             let ax = |i: u32| axes.get(i).as_f64().unwrap_or(0.0);
             let to_u8 = |v: f64| (((v.clamp(-1.0, 1.0) + 1.0) * 127.5).round() as i32).clamp(0, 255) as u8;
-            let pad = &mut self.psx.bus.sio.ports[0].pad;
-            if axes.length() >= 4 {
-                pad.sticks = [to_u8(ax(2)), to_u8(ax(3)), to_u8(ax(0)), to_u8(ax(1))];
+            if let Some(pad) = self.player_pad(player) {
+                if axes.length() >= 4 {
+                    pad.sticks = [to_u8(ax(2)), to_u8(ax(3)), to_u8(ax(0)), to_u8(ax(1))];
+                } else if axes.length() >= 2 {
+                    pad.sticks[2] = to_u8(ax(0));
+                    pad.sticks[3] = to_u8(ax(1));
+                }
+                if !pad.analog && axes.length() >= 2 {
+                    b |= logic::stick_to_dpad(ax(0), ax(1));
+                }
             }
-            if !pad.analog && axes.length() >= 2 {
-                b |= logic::stick_to_dpad(ax(0), ax(1));
-            }
-            set_text("gamepad-status", &format!("Connected: {}", gp.id()));
-            break;
+            out[player] = b;
+            names.push(gp.id());
+            player += 1;
         }
-        b
+        if !names.is_empty() {
+            set_text("gamepad-status", &format!("Connected: {}", names.join(", ")));
+        }
+        out
+    }
+
+    /// Player `n`'s controller: port 1, then port 2 or the multitap slots.
+    fn player_pad(&mut self, n: usize) -> Option<&mut ps1wasm_core::pad::Pad> {
+        let players = self.settings.players as usize;
+        let ports = &mut self.psx.bus.sio.ports;
+        match (n, players) {
+            (0, _) => Some(&mut ports[0].pad),
+            (1, 2) => Some(&mut ports[1].pad),
+            (1..=3, 4) => ports[0].tap.as_mut().map(|t| &mut t.slots[n - 1].pad),
+            _ => None,
+        }
+    }
+
+    /// Give each player's buttons to their controller.
+    fn set_player_buttons(&mut self, b: [u16; 4]) {
+        self.psx.set_buttons(0, b[0]);
+        match self.settings.players {
+            2 => self.psx.set_buttons(1, b[1]),
+            4 => {
+                if let Some(t) = self.psx.bus.sio.ports[0].tap.as_mut() {
+                    for k in 0..3 {
+                        t.slots[k].buttons = b[k + 1];
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     // ---------------------------------------------------------- frame loop
@@ -239,8 +292,9 @@ impl App {
         if !self.running || self.paused {
             return;
         }
-        let pad = self.keys | self.touch | self.poll_gamepads();
-        self.psx.set_buttons(0, pad);
+        let mut b = self.poll_gamepads();
+        b[0] |= self.keys | self.touch | self.mouse_buttons;
+        self.set_player_buttons(b);
         // a touched on-screen stick wins over a gamepad's
         let sticks = &mut self.psx.bus.sio.ports[0].pad.sticks;
         if let Some((x, y)) = self.touch_sticks[0] {
@@ -350,15 +404,43 @@ impl App {
         set_disabled("bios-only-btn", !have_bios);
     }
 
+    /// Controllers per the settings: pad type, port 1 device, players.
     pub(crate) fn apply_pad_type(&mut self) {
+        use ps1wasm_core::pad::{Device, Multitap};
         let ds = self.settings.dualshock;
-        for p in self.psx.bus.sio.ports.iter_mut() {
-            p.pad.dualshock = ds;
-            if !ds {
-                p.pad.analog = false;
+        let device = match self.settings.device.as_str() {
+            "mouse" => Device::Mouse,
+            "guncon" => Device::GunCon,
+            "negcon" => Device::NeGcon,
+            _ => Device::Pad,
+        };
+        let players = self.settings.players;
+        let ports = &mut self.psx.bus.sio.ports;
+        ports[0].tap = (players == 4).then(|| {
+            let mut t = Box::<Multitap>::default();
+            for s in t.slots.iter_mut() {
+                s.connected = true;
+            }
+            t
+        });
+        // with the multitap, players 2-4 are on it and port 2 is empty
+        ports[1].pad_connected = players != 4;
+        for p in ports.iter_mut() {
+            let mut pads: Vec<&mut ps1wasm_core::pad::Pad> = vec![&mut p.pad];
+            if let Some(t) = p.tap.as_mut() {
+                pads.extend(t.slots.iter_mut().map(|s| &mut s.pad));
+            }
+            for pad in pads {
+                pad.dualshock = ds;
+                if !ds {
+                    pad.analog = false;
+                }
             }
         }
-        set_class("btn-analog", "hidden", !ds);
+        self.psx.set_device(0, device);
+        self.mouse_buttons = 0;
+        set_class("btn-analog", "hidden", !ds || device != Device::Pad);
+        set_class("screen-wrap", "aim", device == Device::GunCon);
     }
 
     // ---------------------------------------------------------- lifecycle

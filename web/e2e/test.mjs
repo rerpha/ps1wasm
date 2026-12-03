@@ -214,7 +214,15 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   check(await cls('#screen-wrap', 'stretch') && /stretch=1/.test(await stored()), 'stretch setting applies and is saved');
   await page.selectOption('#opt-pad', 'digital');
   check(/dualshock=0/.test(await stored()), 'controller type saved');
+  await page.selectOption('#opt-pad', 'guncon');
+  check(/device=guncon/.test(await stored()) && await cls('#screen-wrap', 'aim'), 'lightgun selected: crosshair over the screen, saved');
+  await page.selectOption('#opt-pad', 'mouse');
+  check(/device=mouse/.test(await stored()) && !(await cls('#screen-wrap', 'aim')), 'mouse selected and saved');
+  await page.selectOption('#opt-players', '4');
+  check(/players=4/.test(await stored()), 'multitap (4 players) saved');
+  await page.selectOption('#opt-players', '1');
   await page.selectOption('#opt-pad', 'dualshock');
+  check(/device=pad/.test(await stored()), 'back to a pad');
   const crossKey = () => page.locator('#keymap tr', { hasText: 'Cross' }).locator('button').textContent();
   check((await crossKey()).trim() === 'K', 'custom binding before reset');
   await page.click('#keys-reset');
