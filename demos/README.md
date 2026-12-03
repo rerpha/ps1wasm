@@ -6,6 +6,7 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 
 | Demo | Shows off |
 | --- | --- |
+| [Night Signal](night-signal/README.md) | the CD-ROM: booting from disc, ISO 9660, an 8-channel interleaved XA-ADPCM stream, CD audio through the SPU |
 | [Neon Coast](neon-coast/README.md) | 3D: GTE, ordering tables, textures, fog, lighting |
 | [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
 | [Picture Show](picture-show/README.md) | the MDEC, 24-bit colour, 640x480 interlaced, video as a texture |
@@ -18,7 +19,8 @@ original pixel font.
 
 ## Building
 
-The built EXEs are committed (`<demo>/<demo>.exe`) and copied into the web
+The built EXEs are committed (`<demo>/<demo>.exe`; Night Signal is a CD
+image, `night-signal/night-signal.bin` + `.cue`) and copied into the web
 build, so building the emulator doesn't need this toolchain. To rebuild
 (Rust nightly with `rust-src`, target `mipsel-sony-psx`):
 
@@ -27,5 +29,5 @@ rustup toolchain install nightly --component rust-src
 node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
 ```
 
-`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show`
+`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test night_signal`
 boots them in the emulator.

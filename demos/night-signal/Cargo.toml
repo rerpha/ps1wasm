@@ -1,0 +1,15 @@
+[package]
+name = "night-signal"
+version = "0.1.0"
+edition = "2021"
+description = "Night Signal: an original radio story on its own CD, streaming XA-ADPCM for the PlayStation (no_std, mipsel-sony-psx)"
+license = "MIT"
+
+[dependencies]
+psx-rt = { path = "../psx-rt" }
+
+[[bin]]
+name = "night-signal"
+path = "src/main.rs"
+test = false
+bench = false

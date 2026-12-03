@@ -243,6 +243,28 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   check(!/remembered/.test(await text('#bios-status')), 'BIOS stays forgotten after reload');
 }
 
+// ---------------------------------------------------------------- 7c. disc demo (fresh visitor)
+{
+  const nctx = await browser.newContext();
+  const n = await nctx.newPage();
+  n.on('pageerror', e => errors.push('night signal: ' + e));
+  await n.goto(url);
+  await n.waitForSelector('#start');
+  await n.click('#ns-btn');
+  const room = async () => (await n.evaluate(() => {
+    const c = document.querySelector('#screen');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    const s = new Set();
+    for (let i = 0; i < d.length; i += 4 * 7) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    return s.size;
+  })) > 300;
+  let ok = false;
+  for (let t = 0; t < 150 && !ok; t++) { await n.waitForTimeout(200); ok = await room(); }
+  check(ok, '"Night Signal (CD)" boots its disc and draws the room');
+  check(/OpenBIOS/.test(await n.textContent('#bios-status')), 'the disc demo boots through the bundled OpenBIOS');
+  await nctx.close();
+}
+
 // ---------------------------------------------------------------- 8. phone: touch controls
 {
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });

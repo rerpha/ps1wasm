@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "night-signal"
+version = "0.1.0"
+dependencies = [
+ "psx-rt",
+]
+
+[[package]]
 name = "picture-show"
 version = "0.1.0"
 dependencies = [

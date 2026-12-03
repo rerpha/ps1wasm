@@ -122,6 +122,46 @@ fn restore(app: &Shared) {
     });
 }
 
+/// Demo buttons: (button id, (name, file under dist/) pairs, how to play).
+/// The demos are standalone programs (see demos/); a disc demo boots
+/// through the bundled OpenBIOS.
+type Demo = (&'static str, &'static [(&'static str, &'static str)], &'static str);
+const DEMOS: &[Demo] = &[
+    (
+        "ns-btn",
+        &[("Night Signal.cue", "demos/night-signal.cue"), ("night-signal.bin", "demos/night-signal.bin")],
+        "Night Signal: tune the radio with ◀ ▶ or the left stick, △ opens the keeper's log, X confirms",
+    ),
+    ("city-btn", &[("Neon Coast", "demos/neon-coast.exe")], "Neon Coast: Start to play — X gas, Square brake, O handbrake, Triangle camera, Select fast-forwards time"),
+    ("synth-btn", &[("Sound Lab", "demos/sound-lab.exe")], "Sound Lab: switch on Analog, then play with the left stick; right stick pans and adds reverb"),
+    ("mdec-btn", &[("Picture Show", "demos/picture-show.exe")], "Picture Show: X switches video / 24-bit gallery; in the gallery ◀ ▶ pick a picture, □ compares 15-bit"),
+    ("demo-btn", &[("Controller demo", "test-files/controller.exe")], "Controller demo: every button lights up — try the keys, a gamepad or the touch controls"),
+];
+
+async fn run_demo(app: Shared, files: &'static [(&'static str, &'static str)], how: &'static str) {
+    let disc = files.len() > 1;
+    if disc {
+        match fetch_bytes("openbios/openbios.bin").await {
+            Some(data) => {
+                if !app.borrow_mut().set_bios("openbios.bin (bundled, MIT licence)", data, false) {
+                    return;
+                }
+            }
+            None => return toast("This demo needs OpenBIOS, which isn't included in this build", "bad"),
+        }
+        toast("Loading the disc…", "");
+    }
+    let mut loaded = vec![];
+    for &(name, url) in files {
+        match fetch_bytes(url).await {
+            Some(data) => loaded.push((name.to_string(), data)),
+            None => return toast(&format!("{} isn't included in this build", url), "bad"),
+        }
+    }
+    handle_files(&app, loaded, false);
+    toast(how, "");
+}
+
 fn start_card(app: &Shared) {
     on_files(app, "bios-input", |app, files| handle_files(app, files, true));
     on_id("game-input", "change", |_| set_text("game-status", "Reading files…"));
@@ -142,42 +182,9 @@ fn start_card(app: &Shared) {
             None => toast("OpenBIOS isn't included in this build", "bad"),
         }
     });
-    on_app_async(app, "city-btn", "click", |app| async move {
-        match fetch_bytes("demos/neon-coast.exe").await {
-            Some(data) => {
-                handle_files(&app, vec![("Neon Coast".to_string(), data)], false);
-                toast("Neon Coast: Start to play — X gas, Square brake, O handbrake, Triangle camera, Select fast-forwards time", "");
-            }
-            None => toast("Neon Coast isn't included in this build", "bad"),
-        }
-    });
-    on_app_async(app, "synth-btn", "click", |app| async move {
-        match fetch_bytes("demos/sound-lab.exe").await {
-            Some(data) => {
-                handle_files(&app, vec![("Sound Lab".to_string(), data)], false);
-                toast("Sound Lab: switch on Analog, then play with the left stick; right stick pans and adds reverb", "");
-            }
-            None => toast("Sound Lab isn't included in this build", "bad"),
-        }
-    });
-    on_app_async(app, "mdec-btn", "click", |app| async move {
-        match fetch_bytes("demos/picture-show.exe").await {
-            Some(data) => {
-                handle_files(&app, vec![("Picture Show".to_string(), data)], false);
-                toast("Picture Show: X switches video / 24-bit gallery; in the gallery ◀ ▶ pick a picture, □ compares 15-bit", "");
-            }
-            None => toast("Picture Show isn't included in this build", "bad"),
-        }
-    });
-    on_app_async(app, "demo-btn", "click", |app| async move {
-        match fetch_bytes("test-files/controller.exe").await {
-            Some(data) => {
-                handle_files(&app, vec![("Controller demo".to_string(), data)], false);
-                toast("Controller demo: every button lights up — try the keys, a gamepad or the touch controls", "");
-            }
-            None => toast("The demo isn't included in this build", "bad"),
-        }
-    });
+    for &(id, files, how) in DEMOS {
+        on_app_async(app, id, "click", move |app| run_demo(app, files, how));
+    }
     on_app_async(app, "continue-btn", "click", |app| async move {
         let Some(db) = app.borrow().db.clone() else { return };
         toast("Loading saved game…", "");

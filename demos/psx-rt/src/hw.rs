@@ -22,11 +22,11 @@ pub fn r16(off: usize) -> u16 {
     unsafe { read_volatile((IO + off) as *const u16) }
 }
 #[inline(always)]
-fn w8(off: usize, v: u8) {
+pub fn w8(off: usize, v: u8) {
     unsafe { write_volatile((IO + off) as *mut u8, v) }
 }
 #[inline(always)]
-fn r8(off: usize) -> u8 {
+pub fn r8(off: usize) -> u8 {
     unsafe { read_volatile((IO + off) as *const u8) }
 }
 

@@ -67,6 +67,10 @@
   .card .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
   .card .actions .btn.primary { flex: 1; justify-content: center; padding: 11px; font-size: 15px; }
   .hint { color: var(--dim); font-size: 12px; margin-top: 14px; }
+  .demos { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .demos .label { color: var(--dim); font-size: 12.5px; margin-bottom: 8px; }
+  .demos .row { gap: 8px; }
+  .demos .btn { padding: 6px 11px; font-size: 13px; }
   .continue { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; padding: 10px 12px;
               border-radius: 10px; background: rgba(59,130,246,.12); border: 1px solid rgba(59,130,246,.35); }
   .continue .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -274,10 +278,16 @@
         <div class="actions">
           <button class="btn primary" id="start-btn" disabled>▶ Start</button>
           <button class="btn" id="bios-only-btn" disabled title="Boot to the BIOS menu (memory card manager / CD player)">BIOS menu</button>
-          <button class="btn" id="city-btn" title="Neon Coast: an original 3D open-city driving game made for ps1wasm (no BIOS or game needed)">Neon Coast (3D)</button>
-          <button class="btn" id="synth-btn" title="Sound Lab: an original music toy for the PS1 sound chip, played with the analog sticks (no BIOS or game needed)">Sound Lab (SPU)</button>
-          <button class="btn" id="mdec-btn" title="Picture Show: original procedural art and video decoded by the PS1's MDEC, in 24-bit 640x480 (no BIOS or game needed)">Picture Show (MDEC)</button>
-          <button class="btn" id="demo-btn" title="Interactive controller test: every button lights up (no BIOS or game needed)">Controller demo</button>
+        </div>
+        <div class="demos">
+          <div class="label">Or try a demo — original homebrew made for ps1wasm, nothing else needed:</div>
+          <div class="row">
+            <button class="btn" id="ns-btn" title="Night Signal: a radio story that boots from its own CD (through the bundled OpenBIOS) and streams eight channels of XA audio">Night Signal (CD)</button>
+            <button class="btn" id="city-btn" title="Neon Coast: an original 3D open-city driving game">Neon Coast (3D)</button>
+            <button class="btn" id="synth-btn" title="Sound Lab: a music toy for the PS1 sound chip, played with the analog sticks">Sound Lab (SPU)</button>
+            <button class="btn" id="mdec-btn" title="Picture Show: procedural art and video decoded by the PS1's MDEC, in 24-bit 640x480">Picture Show (MDEC)</button>
+            <button class="btn" id="demo-btn" title="Interactive controller test: every button lights up">Controller</button>
+          </div>
         </div>
         <div class="hint">Tip: select the <b>.cue</b> and all its <b>.bin</b> files together. You must own the BIOS and games you use.</div>
       </div>
