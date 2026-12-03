@@ -49,9 +49,12 @@ pub struct Cop0 {
 pub struct Cpu {
     /// Architectural register values visible to the current instruction.
     pub regs: [u32; 32],
-    /// Register values after the current instruction (load delay emulation).
-    out_regs: [u32; 32],
-    /// Pending delayed load (register, value).
+    /// The register the current instruction writes, and the value; applied
+    /// when it retires (so it reads the old values throughout).
+    wb: (usize, u32),
+    /// The delayed load landing as the current instruction retires.
+    landing: (usize, u32),
+    /// Pending delayed load (register, value), issued by this instruction.
     load: (usize, u32),
     pub hi: u32,
     pub lo: u32,
@@ -128,7 +131,8 @@ impl Cpu {
         let pc = 0xBFC0_0000;
         Cpu {
             regs: [0; 32],
-            out_regs: [0; 32],
+            wb: (0, 0),
+            landing: (0, 0),
             load: (0, 0),
             hi: 0,
             lo: 0,
@@ -166,15 +170,20 @@ impl Cpu {
     /// Set a register immediately (outside of instruction execution).
     pub fn set_reg_now(&mut self, r: usize, v: u32) {
         self.regs[r] = v;
-        self.out_regs[r] = v;
         self.regs[0] = 0;
-        self.out_regs[0] = 0;
     }
 
+    /// The current instruction writes `r` (an R3000 instruction writes at
+    /// most one register).
     #[inline(always)]
     fn set_reg(&mut self, r: usize, v: u32) {
-        self.out_regs[r] = v;
-        self.out_regs[0] = 0;
+        self.wb = (r, v);
+    }
+
+    /// rt as LWL/LWR see it: including a load still in flight.
+    #[inline(always)]
+    fn in_flight(&self, r: usize) -> u32 {
+        if self.landing.0 == r && r != 0 { self.landing.1 } else { self.regs[r] }
     }
 
     /// Current time inside this step.
@@ -285,7 +294,7 @@ impl Cpu {
             self.stall_until(self.wbuf_free);
         }
         self.cycles += fetch;
-        let instr = bus.read(self.current_pc, Size::Word);
+        let instr = bus.fetch(self.current_pc);
 
         // Interrupts are taken before the instruction executes; EPC points
         // at it so it re-executes after RFE. GTE instructions are special:
@@ -304,28 +313,37 @@ impl Cpu {
         self.pc = self.next_pc;
         self.next_pc = self.next_pc.wrapping_add(4);
 
-        // Apply the pending load delayed from the previous instruction.
-        let (r, v) = self.load;
-        let before = self.out_regs[r];
-        self.set_reg(r, v);
+        // The load delayed from the previous instruction lands as this one
+        // retires; until then this instruction sees the old value.
+        self.landing = self.load;
         self.load = (0, 0);
+        self.wb = (0, 0);
 
         self.execute(instr, bus);
 
         // A load issued in the delay slot of a load to the same register
         // cancels the earlier one: its value never becomes visible.
         // (Matches PCSX-Redux and DuckStation; found by differential fuzzing.)
-        // LWL/LWR already merged with the in-flight value above.
-        if r != 0 && self.load.0 == r {
-            self.out_regs[r] = before;
+        // LWL/LWR already merged with the in-flight value.
+        let (r, v) = self.landing;
+        if self.load.0 == r {
+            self.landing = (0, 0);
+        } else {
+            self.regs[r] = v;
         }
         self.retire();
         self.instructions += 1;
     }
 
+    /// Commit the instruction's register write (after a landing load, so it
+    /// wins over it).
     #[inline(always)]
     fn retire(&mut self) {
-        self.regs = self.out_regs;
+        let (r, v) = self.wb;
+        self.regs[r] = v;
+        self.regs[0] = 0;
+        self.wb = (0, 0);
+        self.landing = (0, 0);
     }
 
     pub fn exception(&mut self, cause: Exception) {
@@ -342,7 +360,8 @@ impl Cpu {
         }
         // A pending load still lands (it was issued before the fault).
         let (r, v) = self.load;
-        self.set_reg(r, v);
+        self.regs[r] = v;
+        self.regs[0] = 0;
         self.load = (0, 0);
 
         self.pc = handler;
@@ -482,7 +501,7 @@ impl Cpu {
             0x22 => {
                 // LWL: merge with the in-flight value of rt (load-delay bypass)
                 let a = s.wrapping_add(op_imm_se(i));
-                let cur = self.out_regs[rt];
+                let cur = self.in_flight(rt);
                 self.load_cycles(a, Size::Word);
                 let w = bus.read(a & !3, Size::Word);
                 let v = match a & 3 {
@@ -513,7 +532,7 @@ impl Cpu {
             }
             0x26 => {
                 let a = s.wrapping_add(op_imm_se(i));
-                let cur = self.out_regs[rt];
+                let cur = self.in_flight(rt);
                 self.load_cycles(a, Size::Word);
                 let w = bus.read(a & !3, Size::Word);
                 let v = match a & 3 {
@@ -787,7 +806,9 @@ impl Cpu {
     pub fn snap(&mut self, s: &mut crate::state::Snap) {
         s.tag("CPU ");
         s.arr_u32(&mut self.regs);
-        s.arr_u32(&mut self.out_regs);
+        // (a second copy of the registers, kept for the state format)
+        let mut copy = self.regs;
+        s.arr_u32(&mut copy);
         s.usize(&mut self.load.0);
         if self.load.0 >= 32 {
             self.load.0 = 0;

@@ -28,6 +28,8 @@ pub const SCRATCH_SIZE: usize = 1024;
 /// Largest single DMA transfer actually performed (see run_dma).
 pub const MAX_DMA_WORDS: u32 = 1 << 22;
 pub const SYNC_INTERVAL: u32 = 128;
+/// Cycles a status-register poll may run ahead of the devices.
+const POLL_SYNC: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
@@ -107,7 +109,7 @@ fn rd(buf: &[u8], off: usize, size: Size) -> u32 {
     match size {
         Size::Byte => buf[off] as u32,
         Size::Half => u16::from_le_bytes([buf[off], buf[off + 1]]) as u32,
-        Size::Word => u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]),
+        Size::Word => u32::from_le_bytes(buf[off..off + 4].try_into().unwrap()),
     }
 }
 
@@ -218,6 +220,22 @@ impl Bus {
     }
 
     // ------------------------------------------------------------- memory
+    /// Instruction fetch: RAM and BIOS directly (nearly every fetch), the
+    /// rest through `read`.
+    #[inline(always)]
+    pub fn fetch(&mut self, vaddr: u32) -> u32 {
+        let a = mask_region(vaddr);
+        if a < 0x0080_0000 {
+            let o = (a as usize) & (RAM_SIZE - 4);
+            u32::from_le_bytes(self.ram[o..o + 4].try_into().unwrap())
+        } else if (0x1FC0_0000..0x1FC8_0000).contains(&a) {
+            let o = (a & 0x7FFFC) as usize;
+            u32::from_le_bytes(self.bios[o..o + 4].try_into().unwrap())
+        } else {
+            self.read(vaddr, Size::Word)
+        }
+    }
+
     pub fn read(&mut self, vaddr: u32, size: Size) -> u32 {
         let seg = vaddr >> 29;
         let a = mask_region(vaddr);
@@ -250,7 +268,13 @@ impl Bus {
 
     // ------------------------------------------------------------- I/O
     fn io_read(&mut self, a: u32, size: Size) -> u32 {
-        self.sync();
+        // Programs poll I_STAT and GPUSTAT in tight loops; syncing every
+        // device every few cycles costs far more than the precision is
+        // worth, so those reads see the devices at most 64 cycles stale.
+        let polled = matches!(a & !3, 0x1F80_1070 | 0x1F80_1814);
+        if !polled || self.pending >= POLL_SYNC {
+            self.sync();
+        }
         let lane = (a & 3) * 8;
         let m = width_mask(size);
         match a {
