@@ -125,6 +125,50 @@ pub fn tquad15(v: [(i32, i32); 4], uv: [(u32, u32); 4], tpage: u32, c: u32) {
     ]);
 }
 
+/// Semi-transparency mode (ST_*) for following untextured primitives.
+pub fn blend(mode: u32) {
+    gp0(0xE100_0000 | font_tpage() | (1 << 9) | (1 << 10) | (mode << 5));
+}
+
+/// Mask bit: `set` marks every pixel drawn from now on; `check` stops
+/// drawing over marked pixels.
+pub fn mask(set: bool, check: bool) {
+    gp0(0xE600_0000 | set as u32 | (check as u32) << 1);
+}
+
+/// Gouraud triangle, semi-transparent in `mode`.
+pub fn tri_st(v: [(i32, i32); 3], c: [u32; 3], mode: u32) {
+    blend(mode);
+    gp0_cmd(&[0x3200_0000 | c[0], xy(v[0].0, v[0].1), c[1], xy(v[1].0, v[1].1), c[2], xy(v[2].0, v[2].1)]);
+}
+
+/// Opaque gouraud triangle.
+pub fn tri(v: [(i32, i32); 3], c: [u32; 3]) {
+    gp0_cmd(&[0x3000_0000 | c[0], xy(v[0].0, v[0].1), c[1], xy(v[1].0, v[1].1), c[2], xy(v[2].0, v[2].1)]);
+}
+
+/// Gouraud quad (corners 0 1 / 2 3), semi-transparent in `mode`.
+pub fn quad_st(v: [(i32, i32); 4], c: [u32; 4], mode: u32) {
+    blend(mode);
+    gp0_cmd(&[
+        0x3A00_0000 | c[0], xy(v[0].0, v[0].1), c[1], xy(v[1].0, v[1].1),
+        c[2], xy(v[2].0, v[2].1), c[3], xy(v[3].0, v[3].1),
+    ]);
+}
+
+/// Gouraud line, semi-transparent in `mode`.
+pub fn line_st(a: (i32, i32), b: (i32, i32), ca: u32, cb: u32, mode: u32) {
+    blend(mode);
+    gp0_cmd(&[0x5200_0000 | ca, xy(a.0, a.1), cb, xy(b.0, b.1)]);
+}
+
+/// A soft additive glow: a diamond of radius `r` fading out from `c`.
+pub fn glow(x: i32, y: i32, r: i32, c: u32) {
+    for (a, b) in [((x - r, y), (x, y - r)), ((x, y - r), (x + r, y)), ((x + r, y), (x, y + r)), ((x, y + r), (x - r, y))] {
+        tri_st([(x, y), a, b], [c, 0, 0], ST_ADD);
+    }
+}
+
 /// Text (8x8 glyphs) with a drop shadow. Colours are 0xBBGGRR.
 pub fn text(x: i32, y: i32, s: &[u8], c: u32) {
     gp0(0xE100_0000 | font_tpage() | (1 << 9) | (1 << 10));

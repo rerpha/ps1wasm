@@ -175,7 +175,8 @@ fn pad_init() {
     w16(0x04E, 0x0088); // baud
 }
 
-fn xfer(b: u8) -> u8 {
+/// Exchange one byte with the selected controller or memory card.
+pub fn xfer(b: u8) -> u8 {
     w8(0x040, b);
     let mut guard = 0u32;
     while r16(0x044) & 2 == 0 {

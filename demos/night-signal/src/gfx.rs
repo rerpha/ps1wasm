@@ -1,8 +1,8 @@
 //! GPU drawing on top of the painted room: gouraud and semi-transparent
 //! primitives, clipping to the window glass, and the radio's dial.
 
-use psx_rt::draw::{self, rgb, xy, ST_ADD, ST_SUB};
-use psx_rt::hw::{gp0, gp0_cmd};
+use psx_rt::draw::{self, rgb, ST_ADD, ST_SUB};
+use psx_rt::hw::gp0;
 
 /// Shared with master.mjs (LAYOUT): the window glass, the lighthouse lamp,
 /// the dial window and the magic-eye tube.
@@ -42,30 +42,7 @@ pub fn unclip() {
     clip(0, 0, 320, 240);
 }
 
-/// Semi-transparency mode for the following primitives.
-fn blend(mode: u32) {
-    gp0(0xE100_0000 | 10 | (1 << 9) | (1 << 10) | (mode << 5));
-}
-
-pub fn tri(v: [(i32, i32); 3], c: [u32; 3], mode: u32) {
-    blend(mode);
-    gp0_cmd(&[0x3200_0000 | c[0], xy(v[0].0, v[0].1), c[1], xy(v[1].0, v[1].1), c[2], xy(v[2].0, v[2].1)]);
-}
-
-/// Gouraud quad (corners 0 1 / 2 3), semi-transparent in `mode`.
-pub fn quad(v: [(i32, i32); 4], c: [u32; 4], mode: u32) {
-    blend(mode);
-    gp0_cmd(&[
-        0x3A00_0000 | c[0], xy(v[0].0, v[0].1), c[1], xy(v[1].0, v[1].1),
-        c[2], xy(v[2].0, v[2].1), c[3], xy(v[3].0, v[3].1),
-    ]);
-}
-
-/// Gouraud line, semi-transparent in `mode`.
-pub fn line(a: (i32, i32), b: (i32, i32), ca: u32, cb: u32, mode: u32) {
-    blend(mode);
-    gp0_cmd(&[0x5200_0000 | ca, xy(a.0, a.1), cb, xy(b.0, b.1)]);
-}
+pub use draw::{glow, line_st as line, quad_st as quad, tri_st as tri};
 
 pub fn rect(x: i32, y: i32, w: i32, h: i32, c: u32) {
     draw::rect(x, y, w, h, c);
@@ -89,14 +66,6 @@ pub fn text(x: i32, y: i32, s: &[u8], c: u32) {
 /// Text centred on the screen.
 pub fn text_c(y: i32, s: &[u8], c: u32) {
     text(160 - 4 * s.len() as i32, y, s, c);
-}
-
-/// A soft additive glow: a diamond of radius `r` fading from `c` at the centre.
-pub fn glow(x: i32, y: i32, r: i32, c: u32) {
-    let k = 0;
-    for (a, b) in [((x - r, y), (x, y - r)), ((x, y - r), (x + r, y)), ((x + r, y), (x, y + r)), ((x, y + r), (x - r, y))] {
-        tri([(x, y), a, b], [c, k, k], ST_ADD);
-    }
 }
 
 /// The magic-eye tuning tube: a green fan whose dark wedge closes as the

@@ -132,6 +132,7 @@ const DEMOS: &[Demo] = &[
         &[("Night Signal.cue", "demos/night-signal.cue"), ("night-signal.bin", "demos/night-signal.bin")],
         "Night Signal: tune the radio with ◀ ▶ or the left stick, △ opens the keeper's log, X confirms",
     ),
+    ("sea-btn", &[("Albatross", "demos/albatross.exe")], "Albatross: X ahead, Square astern, steer with ◀ ▶; △ fishes at a spot. Stay near the light"),
     ("city-btn", &[("Neon Coast", "demos/neon-coast.exe")], "Neon Coast: Start to play — X gas, Square brake, O handbrake, Triangle camera, Select fast-forwards time"),
     ("synth-btn", &[("Sound Lab", "demos/sound-lab.exe")], "Sound Lab: switch on Analog, then play with the left stick; right stick pans and adds reverb"),
     ("mdec-btn", &[("Picture Show", "demos/picture-show.exe")], "Picture Show: X switches video / 24-bit gallery; in the gallery ◀ ▶ pick a picture, □ compares 15-bit"),

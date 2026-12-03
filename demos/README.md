@@ -7,6 +7,7 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 | Demo | Shows off |
 | --- | --- |
 | [Night Signal](night-signal/README.md) | the CD-ROM: booting from disc, ISO 9660, an 8-channel interleaved XA-ADPCM stream, CD audio through the SPU |
+| [Albatross](albatross/README.md) | the mask bit for darkness and light, CLUT cycling, a memory card save |
 | [Neon Coast](neon-coast/README.md) | 3D: GTE, ordering tables, textures, fog, lighting |
 | [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
 | [Picture Show](picture-show/README.md) | the MDEC, 24-bit colour, 640x480 interlaced, video as a texture |
@@ -29,5 +30,5 @@ rustup toolchain install nightly --component rust-src
 node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
 ```
 
-`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test night_signal`
+`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test night_signal --test albatross`
 boots them in the emulator.
