@@ -117,6 +117,31 @@ fn log_cpu_cop() {
     log_test("cpu/cop", "cop.exe", 300);
 }
 #[test]
+fn log_cpu_code_in_io() {
+    log_test("cpu/code-in-io", "code-in-io.exe", 300);
+}
+#[test]
+fn io_access_bitwidth_matches_hardware_for_modelled_registers() {
+    // Lines for registers whose open-bus/unused bits aren't modelled (the
+    // expansion regions, SIO1, I_MASK/T0_TARGET upper halves, GPUSTAT
+    // timing bits) are skipped.
+    let Some(tests) = host::test_assets("ps1-tests") else { return eprintln!("skipped: no test assets") };
+    let dir = tests.join("cpu/io-access-bitwidth");
+    let p = run(&dir.join("io-access-bitwidth.exe"), 300, None);
+    let norm = |l: &str| l.split_whitespace().map(|w| if w == "0x0" { "0" } else { w }).collect::<Vec<_>>().join(" ");
+    let ours: Vec<String> = p.tty.lines().map(norm).collect();
+    let reference = std::fs::read_to_string(dir.join("psx.log")).unwrap();
+    let mut checked = 0;
+    for line in reference.lines() {
+        let reg = line.split_whitespace().next().unwrap_or("");
+        if ["RAM", "SCRATCHPAD", "DMA0_ADDR", "DMAC_CTRL", "DMAC_INTR", "JOY_MODE", "JOY_CTRL", "CDROM_STAT", "MDECSTAT", "SPUCNT"].contains(&reg) {
+            assert!(ours.contains(&norm(line)), "missing hardware line {:?}\n--- ours:\n{}", line, p.tty);
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 30);
+}
+#[test]
 fn log_dma_dpcr() {
     log_test("dma/dpcr", "dpcr.exe", 300);
 }

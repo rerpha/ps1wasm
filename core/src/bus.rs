@@ -265,13 +265,9 @@ impl Bus {
             }
             0x1F80_1080..=0x1F80_10FF => (self.dma.read(a & 0x7C) >> lane) & m,
             0x1F80_1100..=0x1F80_112F => (self.timers.read((a - 0x1F80_1100) & !3) >> lane) & m,
-            0x1F80_1800..=0x1F80_1803 => {
-                let mut v = 0u32;
-                for k in 0..size as u32 {
-                    v |= (self.cdrom.read((a + k) & 3) as u32) << (8 * k);
-                }
-                v
-            }
+            // 8-bit device: a wider access repeats the byte access on the
+            // same register for each lane (hardware: 0x18181818)
+            0x1F80_1800..=0x1F80_1803 => (0..size as u32).fold(0, |v, k| v | (self.cdrom.read(a & 3) as u32) << (8 * k)),
             0x1F80_1810..=0x1F80_1813 => (self.gpu.read_data() >> lane) & m,
             0x1F80_1814..=0x1F80_1817 => (self.gpu.status() >> lane) & m,
             0x1F80_1820..=0x1F80_1823 => (self.mdec.read_data() >> lane) & m,
@@ -293,31 +289,27 @@ impl Bus {
     fn io_write(&mut self, a: u32, val: u32, size: Size) {
         self.sync();
         let lane = (a & 3) * 8;
-        let m = width_mask(size);
         match a {
             0x1F80_1040..=0x1F80_104F => {
                 let off = a - 0x1F80_1040;
                 let base = if off < 4 { 0 } else { off & !1 };
                 self.sio.write(base, val);
             }
+            // 32-bit registers (interrupts, DMA, timers) latch the whole
+            // CPU data bus: an aligned SB/SH writes all of rt, as hardware
+            // shows (ps1-tests cpu/io-access-bitwidth); unaligned ones
+            // shift it into place.
             0x1F80_1070..=0x1F80_1077 => {
-                let lm = m << lane;
                 let v = val << lane;
                 if a & !3 == 0x1F80_1070 {
-                    self.irq.ack(v | !lm);
+                    self.irq.ack(v);
                 } else {
-                    self.irq.set_mask((self.irq.mask & !lm) | (v & lm));
+                    self.irq.set_mask(v);
                 }
             }
             0x1F80_1080..=0x1F80_10FF => {
                 let reg = a & 0x7C;
-                let mut old = self.dma.read(reg);
-                if reg == 0x74 {
-                    // DICR flags are write-1-to-acknowledge: never echo them back.
-                    old &= !0x7F00_0000;
-                }
-                let lm = m << lane;
-                let v = (old & !lm) | ((val << lane) & lm);
+                let v = val << lane;
                 let chcr2 = self.dma.ch[dma::GPU].chcr;
                 if self.dma_hog && chcr2 & (1 << 24) == 0 {
                     self.dma_hog = false;
@@ -340,7 +332,7 @@ impl Bus {
             }
             0x1F80_1800..=0x1F80_1803 => {
                 for k in 0..size as u32 {
-                    self.cdrom.write((a + k) & 3, (val >> (8 * k)) as u8, &mut self.irq);
+                    self.cdrom.write(a & 3, (val >> (8 * k)) as u8, &mut self.irq);
                 }
             }
             0x1F80_1810..=0x1F80_1813 => self.gpu.gp0(val, &mut self.irq),

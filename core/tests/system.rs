@@ -380,3 +380,37 @@ fn audio_is_produced_and_drained() {
     p.take_audio(&mut again);
     assert!(again.is_empty());
 }
+
+#[test]
+fn narrow_writes_to_32bit_io_registers_latch_the_whole_bus() {
+    // Hardware (ps1-tests cpu/io-access-bitwidth): an aligned SB/SH of
+    // 0x12345678 to a 32-bit register stores all 32 bits.
+    let mut p = Psx::new();
+    p.bus.write(IO | 0x1080, 0x1234_5678, Size::Byte); // DMA0 MADR
+    assert_eq!(io_r(&mut p, 0x1080), 0x34_5678);
+    p.bus.write(IO | 0x10F0, 0x1234_5678, Size::Half); // DPCR
+    assert_eq!(io_r(&mut p, 0x10F0), 0x1234_5678);
+    p.bus.write(IO | 0x1074, 0x1234_5678, Size::Byte); // I_MASK
+    assert_eq!(io_r(&mut p, 0x1074) & 0x7FF, 0x678);
+    // unaligned: shifted into its lane
+    io_w(&mut p, 0x1080, 0);
+    p.bus.write(IO | 0x1082, 0x12, Size::Byte);
+    assert_eq!(io_r(&mut p, 0x1080), 0x12_0000);
+}
+
+#[test]
+fn wide_cdrom_accesses_repeat_on_the_same_register() {
+    let mut p = Psx::new();
+    // 16-bit write 0x5678 -> index 0x78&3 then 0x56&3: index ends at 2
+    p.bus.write(IO | 0x1800, 0x5678, Size::Half);
+    let s = p.bus.read(IO | 0x1800, Size::Word);
+    assert_eq!(s & 3, 2);
+    assert_eq!(s, (s & 0xFF) * 0x0101_0101, "status byte in every lane");
+}
+
+#[test]
+fn gpustat_interlace_field_bit_is_set_when_not_interlaced() {
+    let mut p = Psx::new();
+    io_w(&mut p, 0x1814, 0x0800_0001); // 320x240, not interlaced
+    assert_ne!(io_r(&mut p, 0x1814) & (1 << 13), 0);
+}

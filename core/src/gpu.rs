@@ -341,7 +341,8 @@ impl Gpu {
             | ((self.display_disabled as u32) << 23)
             | ((self.irq1 as u32) << 24)
             | (self.dma_dir << 29);
-        if self.interlace && self.field {
+        // always 1 when not interlaced
+        if !self.interlace || self.field {
             s |= 1 << 13;
         }
         if self.reverse {
@@ -362,8 +363,12 @@ impl Gpu {
             _ => ready_read,
         };
         s |= (req as u32) << 25;
-        let odd = if self.interlace {
-            self.field && !self.in_vblank
+        // 480-line mode: the field; 240-line modes: toggles per scanline;
+        // always 0 in vblank
+        let odd = if self.in_vblank {
+            false
+        } else if self.interlace && self.vres {
+            self.field
         } else {
             self.line & 1 != 0
         };

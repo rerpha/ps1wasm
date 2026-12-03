@@ -377,7 +377,7 @@ impl Sio0 {
                 self.pending_tx = Some(v as u8);
                 self.transfer_timer = (self.baud.max(1) as i32) * 8;
             }
-            0x8 => self.mode = v as u16,
+            0x8 => self.mode = v as u16 & 0x13F, // bits 6-7, 9-15 don't exist
             0xA => {
                 let v = v as u16;
                 if v & 0x40 != 0 {

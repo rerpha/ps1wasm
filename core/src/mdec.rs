@@ -66,7 +66,7 @@ impl Mdec {
     pub fn new() -> Self {
         Mdec {
             state: State::Idle,
-            remaining: 0,
+            remaining: 1, // as after a reset: status 80040000h
             params: vec![],
             depth: 0,
             signed: false,
@@ -98,7 +98,11 @@ impl Mdec {
     pub fn write_control(&mut self, v: u32) {
         if v & (1 << 31) != 0 {
             self.state = State::Idle;
-            self.remaining = 0;
+            // status after a reset is 80040000h: count field 0, not FFFFh
+            self.remaining = 1;
+            self.depth = 0;
+            self.signed = false;
+            self.bit15 = false;
             self.params.clear();
             self.out.clear();
             self.current_block = 4;
@@ -127,7 +131,8 @@ impl Mdec {
                         self.state = State::Scale;
                         self.remaining = 32;
                     }
-                    _ => {}
+                    // no function: the count field shows command bits 0-15
+                    _ => self.remaining = (w & 0xFFFF) + 1,
                 }
                 self.params.clear();
                 if self.remaining == 0 {
@@ -630,6 +635,8 @@ mod tests {
         assert_eq!(m.status() & 0xFFFF, 0xF);
         m.write_control(0x8000_0000);
         assert_eq!(m.status() & (1 << 29), 0);
-        assert_eq!(m.status() & 0xFFFF, 0xFFFF);
+        assert_eq!(m.status(), 0x8004_0000, "hardware status after reset");
+        m.write_command(0x0000_1234); // no function
+        assert_eq!(m.status() & 0xFFFF, 0x1234);
     }
 }

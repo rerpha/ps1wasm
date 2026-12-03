@@ -266,9 +266,14 @@ impl Cpu {
             return;
         }
 
-        // The scratchpad is data-only: instruction fetches from it fault.
+        // The scratchpad is data-only, and some I/O ports (interrupt
+        // controller, MDEC) can't be fetched from either: such fetches fault
+        // (hardware-tested: ps1-tests cpu/code-in-io). Code does run from
+        // e.g. SPU and DMA registers.
         let phys = crate::bus::mask_region(self.current_pc);
-        if (0x1F80_0000..0x1F80_0400).contains(&phys) && self.current_pc >> 29 != 5 {
+        let scratchpad = (0x1F80_0000..0x1F80_0400).contains(&phys) && self.current_pc >> 29 != 5;
+        let no_fetch_io = (0x1F80_1070..0x1F80_1078).contains(&phys) || (0x1F80_1820..0x1F80_1830).contains(&phys);
+        if scratchpad || no_fetch_io {
             self.exception(Exception::InstructionBusError);
             self.retire();
             return;
