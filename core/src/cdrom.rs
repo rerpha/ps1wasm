@@ -605,12 +605,35 @@ impl CdRom {
                 self.stat |= STAT_MOTOR;
                 let r = self.ok(3);
                 self.deliver(r, irq);
-                self.second = Some((t, self.ok(2)));
+                // SeekL needs data-sector headers: on an audio track it fails
+                let audio = self.disc.as_ref().and_then(|d| d.track_at(self.pos)).is_some_and(|t| t.audio);
+                let second = if cmd == 0x15 && audio {
+                    Pending { int: 5, data: vec![self.status_byte() | 0x04, 0x04] }
+                } else {
+                    self.ok(2)
+                };
+                self.second = Some((t, second));
             }
+            // Test: the sub-functions of a vC0 controller (psx-spx)
             0x19 => {
                 let r = match p[0] {
+                    0x00..=0x02 => {
+                        self.stat |= STAT_MOTOR;
+                        self.ok(3)
+                    }
+                    0x03 => {
+                        self.stat &= !STAT_MOTOR;
+                        self.ok(3)
+                    }
+                    0x04 => self.ok(3),
+                    // SCEx strings seen (total, good): a licensed disc reads them
+                    0x05 => {
+                        let n = if have_disc { 0x10 } else { 0 };
+                        Pending { int: 3, data: vec![n, n] }
+                    }
                     0x20 => Pending { int: 3, data: vec![0x94, 0x09, 0x19, 0xC0] },
-                    0x04 | 0x05 => self.ok(3),
+                    // drive switches: bit 1 = door open
+                    0x21 => Pending { int: 3, data: vec![if have_disc { 0 } else { 2 }] },
                     _ => self.error(0x10),
                 };
                 self.deliver(r, irq);
@@ -738,9 +761,9 @@ impl CdRom {
             eprintln!("[cd] read sector abs {} (lba {})", self.pos, self.pos as i64 - 150);
         }
         let mut buf = [0u8; SECTOR_SIZE];
-        let ok = match self.disc.as_mut() {
-            Some(d) => d.read_sector(self.pos, &mut buf),
-            None => false,
+        let (ok, cdda) = match self.disc.as_mut() {
+            Some(d) => (d.read_sector(self.pos, &mut buf), d.track_at(self.pos).is_some_and(|t| t.audio)),
+            None => (false, false),
         };
         self.pos += 1;
         if !ok {
@@ -749,8 +772,17 @@ impl CdRom {
             self.deliver(e, irq);
             return;
         }
+        // CD-DA sectors read as data only with Setmode bit 0 (psx-spx);
+        // they're never XA-ADPCM
+        if cdda && self.mode & 0x01 == 0 {
+            self.drive = Drive::Idle;
+            let e = self.error(0x40);
+            self.deliver(e, irq);
+            return;
+        }
         let submode = buf[18];
-        let is_audio = buf[15] == 2 && submode & 0x04 != 0;
+        // to the ADPCM decoder: Mode 2, submode audio + real-time
+        let is_audio = !cdda && buf[15] == 2 && submode & 0x44 == 0x44;
         if is_audio && self.mode & 0x40 != 0 {
             let matches = self.mode & 0x08 == 0 || (buf[16] == self.filter_file && buf[17] == self.filter_chan);
             if matches {
@@ -1064,6 +1096,71 @@ mod tests {
             }
             panic!("no interrupt within {} cycles", max_cycles);
         }
+    }
+
+    /// One data track (32 sectors) and one audio track (32 sectors).
+    fn mixed_disc() -> Disc {
+        let data = {
+            let mut img = vec![];
+            for k in 0..32u32 {
+                let mut s = vec![0u8; SECTOR_SIZE];
+                s[1..11].fill(0xFF);
+                let (m, sec, f) = abs_to_msf(LEAD_IN + k);
+                s[12..16].copy_from_slice(&[bcd(m), bcd(sec), bcd(f), 2]);
+                s[18] = 0x08;
+                img.extend(s);
+            }
+            img
+        };
+        // PCM that happens to look like an XA sector header: must stay audio
+        let mut audio = vec![0x11u8; SECTOR_SIZE * 32];
+        for k in 0..32 {
+            audio[k * SECTOR_SIZE + 15] = 2;
+            audio[k * SECTOR_SIZE + 18] = 0x64;
+        }
+        let cue = "FILE \"a.bin\" BINARY\n TRACK 01 MODE2/2352\n  INDEX 01 00:00:00\nFILE \"b.bin\" BINARY\n TRACK 02 AUDIO\n  INDEX 01 00:00:00\n";
+        let sheet = crate::disc::CueSheet::parse(cue).unwrap();
+        let sizes = [data.len() as u64, audio.len() as u64];
+        Disc::from_cue(&sheet, &sizes, Box::new(MemReader(vec![data, audio]))).unwrap()
+    }
+
+    #[test]
+    fn audio_sectors_read_as_data_only_in_cdda_mode() {
+        let mut r = Rig::new(false);
+        r.cd.insert_disc(mixed_disc());
+        let start = r.cd.disc.as_ref().unwrap().track(2).unwrap().start;
+        let (m, s, f) = abs_to_msf(start + 2);
+        for (mode, want) in [(0x00u8, 5u8), (0x01, 1)] {
+            r.cmd(0x0E, &[mode]);
+            r.wait_int(200_000);
+            r.cmd(0x02, &[bcd(m), bcd(s), bcd(f)]);
+            r.wait_int(200_000);
+            r.cmd(0x06, &[]);
+            r.wait_int(200_000);
+            let (int, resp) = r.wait_int(3_000_000);
+            assert_eq!(int, want, "mode {:02x}: {:02x?}", mode, resp);
+            if want == 5 {
+                assert_eq!(resp[1], 0x40);
+            }
+            r.cmd(0x09, &[]);
+            r.wait_int(200_000);
+            r.wait_int(3_000_000);
+        }
+    }
+
+    #[test]
+    fn seekl_fails_on_audio_tracks() {
+        let mut r = Rig::new(false);
+        r.cd.insert_disc(mixed_disc());
+        let start = r.cd.disc.as_ref().unwrap().track(2).unwrap().start;
+        let (m, s, f) = abs_to_msf(start + 2);
+        r.cmd(0x02, &[bcd(m), bcd(s), bcd(f)]);
+        r.wait_int(200_000);
+        r.cmd(0x15, &[]);
+        r.wait_int(200_000);
+        let (int, resp) = r.wait_int(3_000_000);
+        assert_eq!((int, resp[1]), (5, 0x04));
+        assert_ne!(resp[0] & 0x04, 0, "seek error status bit");
     }
 
     #[test]
