@@ -5,8 +5,7 @@
 //! SPU IRQ, manual/DMA RAM transfers, capture buffers, and CD audio mixing.
 //! Output: 44.1 kHz interleaved stereo i16 (one frame per 768 CPU cycles).
 //!
-//! Known simplification: sample interpolation is linear instead of the
-//! hardware's 4-tap Gaussian table.
+//! Samples are interpolated with the hardware's 4-point Gaussian table.
 
 use crate::cdrom::CdRom;
 use crate::irq::{Interrupt, Irq};
@@ -472,9 +471,12 @@ impl Spu {
         let raw = if noise {
             self.noise_level as i16 as i32
         } else {
-            let a = v.buf[idx + 2] as i32;
-            let b = v.buf[idx + 3] as i32;
-            a + (((b - a) * frac) >> 12)
+            // 4-point Gaussian interpolation over the four latest samples,
+            // indexed by pitch counter bits 4-11 (psx-spx)
+            let i = (frac >> 4) as usize;
+            let g = &crate::spu_gauss::GAUSS;
+            let (oldest, older, old, new) = (v.buf[idx] as i32, v.buf[idx + 1] as i32, v.buf[idx + 2] as i32, v.buf[idx + 3] as i32);
+            ((g[0xFF - i] * oldest) >> 15) + ((g[0x1FF - i] * older) >> 15) + ((g[0x100 + i] * old) >> 15) + ((g[i] * new) >> 15)
         };
         v.tick_envelope();
         let out = (raw * v.env) >> 15;

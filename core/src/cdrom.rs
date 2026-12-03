@@ -17,6 +17,8 @@ const SECTOR_2X: i64 = (CPU_HZ / 150) as i64;
 const ACK_DELAY: i64 = 0xC4E1;
 const ACK_DELAY_INIT: i64 = 0x13CCE;
 const IRQ_RETRY_DELAY: i64 = 1000;
+const SPIN_DOWN: i64 = CPU_HZ as i64 / 2;
+const SPIN_UP: i64 = CPU_HZ as i64;
 
 const STAT_ERROR: u8 = 0x01;
 const STAT_MOTOR: u8 = 0x02;
@@ -186,6 +188,33 @@ impl CdRom {
         self.disc = None;
         self.drive = Drive::Idle;
         self.stat = STAT_SHELL_OPEN;
+    }
+
+    /// The lid opens (disc swap): the drive stops and reports INT5 with
+    /// error 08h whether or not a command was running; the motor spins
+    /// down. Behaviour from ps1-tests cdrom/disc-swap (real hardware).
+    /// While idle, `sector_timer` times the motor spinning down/up.
+    pub fn open_lid(&mut self, irq: &mut Irq) {
+        self.disc = None;
+        self.drive = Drive::Idle;
+        self.cmd = None;
+        self.second = None;
+        self.queue.clear();
+        self.sector_valid = false;
+        self.last_header = [0; 8];
+        self.stat = STAT_SHELL_OPEN | (self.stat & STAT_MOTOR);
+        self.sector_timer = SPIN_DOWN;
+        self.deliver(Pending { int: 5, data: vec![STAT_ERROR, 0x08] }, irq);
+    }
+
+    /// The lid closes on `disc`: it spins up, and the shell-open status
+    /// bit stays set until a Nop reads it.
+    pub fn close_lid(&mut self, mut disc: Disc) {
+        self.region = disc.region();
+        self.disc = Some(disc);
+        self.drive = Drive::Idle;
+        self.stat = STAT_SHELL_OPEN;
+        self.sector_timer = SPIN_UP;
     }
 
     /// Drive is reading or playing sectors.
@@ -399,7 +428,10 @@ impl CdRom {
         match cmd {
             0x01 => {
                 let r = self.ok(3);
-                self.stat &= !STAT_SHELL_OPEN;
+                // the shell-open bit clears once read with the lid closed
+                if self.disc.is_some() {
+                    self.stat &= !STAT_SHELL_OPEN;
+                }
                 self.deliver(r, irq);
             }
             0x02 => {
@@ -461,6 +493,7 @@ impl CdRom {
             0x08 => {
                 let was_spinning = self.stat & STAT_MOTOR != 0;
                 self.drive = Drive::Idle;
+                self.sector_timer = 0;
                 let r = self.ok(3);
                 self.deliver(r, irq);
                 self.stat &= !STAT_MOTOR;
@@ -666,7 +699,20 @@ impl CdRom {
             }
         }
         match self.drive {
-            Drive::Idle => {}
+            Drive::Idle => {
+                // the motor spinning down (lid open) or up (lid closed)
+                if self.sector_timer > 0 {
+                    self.sector_timer -= c;
+                    if self.sector_timer <= 0 {
+                        self.sector_timer = 0;
+                        if self.disc.is_some() {
+                            self.stat |= STAT_MOTOR;
+                        } else {
+                            self.stat &= !STAT_MOTOR;
+                        }
+                    }
+                }
+            }
             Drive::Reading | Drive::Playing => {
                 self.sector_timer -= c;
                 while self.sector_timer <= 0 && self.drive != Drive::Idle {

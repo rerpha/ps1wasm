@@ -140,6 +140,8 @@ const DEMOS: &[Demo] = &[
 ];
 
 async fn run_demo(app: Shared, files: &'static [(&'static str, &'static str)], how: &'static str) {
+    // a demo always starts afresh (never a disc swap into a running game)
+    app.borrow_mut().running = false;
     let disc = files.len() > 1;
     if disc {
         match fetch_bytes("openbios/openbios.bin").await {

@@ -4,11 +4,13 @@
 //!           [--vram OUT.png] [--screen OUT.png] [--compare-vram REF.png [--region X,Y,W,H] [--diff OUT.png]]
 //!           [--pixel X,Y[;X,Y...]] [--peek ADDR:WORDS] [--trace-cd]
 //!           [--input MASK@FROM-TO[;...]] [--screen-every N --screen-prefix PATH]
-//!           [--profile OUT.txt]
+//!           [--profile OUT.txt] [--swap-at FRAME]
 //!
 //! --input holds pad-1 buttons (MASK as hex, 1 = pressed, digital-pad bit
 //! order) during frames FROM..TO; --screen-every saves PATH-<frame>.png;
-//! --profile writes "PC cycles" lines for the second half of the run.
+//! --profile writes "PC cycles" lines for the second half of the run;
+//! --swap-at opens the drive lid at FRAME and closes it on the same disc
+//! two seconds later.
 //!
 //! Without --bios the bundled OpenBIOS is used. Prints BIOS TTY output to
 //! stdout. Exit code 1 if --compare-vram differs.
@@ -52,20 +54,26 @@ fn build(args: &[String]) -> Psx {
     if let Some(exe) = arg(args, "--exe") {
         p.load_exe_after_bios(&std::fs::read(&exe).expect("read exe")).expect("bad exe");
     }
+    if let Some(disc) = disc(args) {
+        p.insert_disc(disc);
+    }
+    p
+}
+
+/// The disc given with --cue or --bin.
+fn disc(args: &[String]) -> Option<Disc> {
     if let Some(cue) = arg(args, "--cue") {
         let text = std::fs::read_to_string(&cue).expect("read cue");
         let sheet = CueSheet::parse(&text).expect("parse cue");
         let dir = Path::new(&cue).parent().unwrap().to_path_buf();
         let datas: Vec<Vec<u8>> = sheet.files.iter().map(|f| std::fs::read(dir.join(f)).expect("read bin")).collect();
         let sizes: Vec<u64> = datas.iter().map(|d| d.len() as u64).collect();
-        p.insert_disc(Disc::from_cue(&sheet, &sizes, Box::new(MemReader(datas))).expect("disc"));
+        return Some(Disc::from_cue(&sheet, &sizes, Box::new(MemReader(datas))).expect("disc"));
     }
-    if let Some(bin) = arg(args, "--bin") {
-        let data = std::fs::read(&bin).expect("read bin");
-        let n = data.len() as u64;
-        p.insert_disc(Disc::from_single(n, n.is_multiple_of(2352), Box::new(MemReader(vec![data]))).expect("disc"));
-    }
-    p
+    let bin = arg(args, "--bin")?;
+    let data = std::fs::read(&bin).expect("read bin");
+    let n = data.len() as u64;
+    Some(Disc::from_single(n, n.is_multiple_of(2352), Box::new(MemReader(vec![data]))).expect("disc"))
 }
 
 /// Run `frames` frames. If `fill` is given and an EXE was supplied, VRAM is
@@ -99,8 +107,16 @@ fn run(args: &[String], p: &mut Psx, frames: u32, fill: Option<u16>, echo: bool)
     let every: Option<u64> = arg(args, "--screen-every").map(|n| n.parse().unwrap());
     let prefix = arg(args, "--screen-prefix").unwrap_or_else(|| "frame".into());
     let mut profile: Option<std::collections::HashMap<u32, u64>> = arg(args, "--profile").map(|_| Default::default());
+    let swap: Option<u64> = arg(args, "--swap-at").map(|f| f.parse().expect("--swap-at FRAME"));
     while p.bus.gpu.frame_count - start < frames as u64 {
         let n = p.bus.gpu.frame_count - start;
+        if let Some(f) = swap {
+            if n == f {
+                p.open_lid();
+            } else if n == f + 120 {
+                p.close_lid(disc(args).expect("--swap-at needs --cue or --bin"));
+            }
+        }
         if !inputs.is_empty() {
             let mask = inputs.iter().filter(|(_, a, b)| (*a..=*b).contains(&n)).fold(0, |m, (k, _, _)| m | k);
             p.set_buttons(0, mask);

@@ -15,6 +15,7 @@ pub mod irq;
 pub mod mdec;
 pub mod pad;
 pub mod spu;
+mod spu_gauss;
 pub mod state;
 pub mod timers;
 
@@ -169,6 +170,19 @@ impl Psx {
     /// Insert a disc into the CD-ROM drive.
     pub fn insert_disc(&mut self, disc: disc::Disc) {
         self.bus.cdrom.insert_disc(disc);
+    }
+
+    /// Open the drive lid while running (to change discs).
+    pub fn open_lid(&mut self) {
+        self.bus.sync();
+        let Bus { cdrom, irq, .. } = &mut self.bus;
+        cdrom.open_lid(irq);
+    }
+
+    /// Close the lid on a (new) disc.
+    pub fn close_lid(&mut self, disc: disc::Disc) {
+        self.bus.sync();
+        self.bus.cdrom.close_lid(disc);
     }
 
     /// Set pressed buttons (see `pad::buttons`) for port 0 or 1.

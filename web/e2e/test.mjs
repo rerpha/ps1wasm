@@ -127,6 +127,11 @@ check(await page.$eval('#step-bios', e => e.classList.contains('done')), 'BIOS s
 await dropFiles([testFile('demo.cue'), testFile('demo.bin')]);
 check(await waitFor(async () => (await visible('#toolbar')), 8000), 'dropping .cue + .bin auto-starts the game');
 check(await waitFor(demoOnScreen, 60000), 'disc booted through the BIOS and rendered');
+// another disc while a disc game runs: a disc change, not a reboot
+await dropFiles([testFile('demo.cue'), testFile('demo.bin')]);
+check(await toastSeen(/Disc changed/), 'dropping a disc while one runs changes discs');
+await page.waitForTimeout(2000);
+check(await demoOnScreen(), 'the game keeps running through the disc change');
 
 // ---------------------------------------------------------------- 4. save states
 await page.click('#btn-save');

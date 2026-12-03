@@ -161,3 +161,33 @@ fn log_gpu_mask_bit() {
 fn log_gte_test_all() {
     log_test("gte/test-all", "test-all.exe", 900);
 }
+
+#[test]
+fn cdrom_disc_swap_matches_hardware() {
+    // Open the lid, close it on a disc: the INT5 and the Getstat sequence
+    // must match the console's log. Uses the Night Signal disc image.
+    let Some(tests) = host::test_assets("ps1-tests") else { return eprintln!("skipped: no test assets") };
+    let bin = std::fs::read(host::repo("demos/night-signal/night-signal.bin")).unwrap();
+    let disc = || {
+        let n = bin.len() as u64;
+        ps1wasm_core::disc::Disc::from_single(n, true, Box::new(ps1wasm_core::disc::MemReader(vec![bin.clone()]))).unwrap()
+    };
+    let mut p = Psx::new();
+    p.load_bios(&host::openbios()).unwrap();
+    p.insert_disc(disc());
+    p.load_exe_after_bios(&std::fs::read(tests.join("cdrom/disc-swap/disc-swap.exe")).unwrap()).unwrap();
+    for f in 0..700 {
+        match f {
+            300 => p.open_lid(),
+            420 => p.close_lid(disc()),
+            _ => {}
+        }
+        p.run_frame();
+    }
+    let reference = std::fs::read_to_string(tests.join("cdrom/disc-swap/psx.log")).unwrap();
+    let out: Vec<&str> = p.tty.lines().map(|l| l.trim()).collect();
+    for line in reference.lines().map(|l| l.trim()).filter(|l| l.starts_with("> Got") || l.starts_with("> Getstat")) {
+        assert!(out.contains(&line), "missing hardware line {:?}\n--- ours:\n{}", line, p.tty);
+    }
+    assert!(p.tty.contains("> Disc detected"));
+}

@@ -93,6 +93,8 @@ pub(crate) struct App {
     pub(crate) canvas: HtmlCanvasElement,
     pub(crate) ctx: CanvasRenderingContext2d,
     pub(crate) led: bool,
+    /// A disc waiting for the lid to close (disc swap): disc, frames left.
+    pub(crate) swap: Option<(ps1wasm_core::disc::Disc, u32)>,
 }
 
 pub(crate) type Shared = Rc<RefCell<App>>;
@@ -130,6 +132,7 @@ impl App {
             canvas,
             ctx,
             led: false,
+            swap: None,
         }
     }
 
@@ -252,6 +255,13 @@ impl App {
         let mut n = 0;
         while (self.acc >= frame_ms || (self.fast && n < budget)) && n < budget {
             let t0 = now();
+            if let Some((_, left)) = self.swap.as_mut() {
+                *left -= 1;
+                if *left == 0 {
+                    let (disc, _) = self.swap.take().unwrap();
+                    self.psx.close_lid(disc);
+                }
+            }
             self.psx.run_frame();
             self.emu_ms += now() - t0;
             self.acc = (self.acc - frame_ms).max(0.0);
@@ -614,6 +624,21 @@ pub(crate) fn handle_files(app: &Shared, files: Vec<(String, Vec<u8>)>, force_bi
             set_text("game-status", &name);
             set_class("step-game", "done", true);
             let mut a = app.borrow_mut();
+            // a disc while a disc game runs: change discs (open the lid,
+            // close it on the new one a second later), as for multi-disc
+            // games; anything else replaces the running game
+            let disc_running = a.running && a.game.is_none() && a.title.is_some();
+            let loaded = match loaded {
+                Loaded::Disc(disc, _) if disc_running => {
+                    a.psx.open_lid();
+                    a.swap = Some((disc, 60));
+                    a.title = Some(name.clone());
+                    document().set_title(&format!("{} — ps1wasm", name));
+                    drop(a);
+                    return toast(&format!("Disc changed: {}", name), "ok");
+                }
+                other => other,
+            };
             if a.running {
                 // a game was already running: switch to the new one
                 a.running = false;
