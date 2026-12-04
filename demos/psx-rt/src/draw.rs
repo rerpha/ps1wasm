@@ -14,6 +14,11 @@ fn font_clut() -> u32 {
     unsafe { FONT_CLUT }
 }
 
+/// The font's texture page and CLUT id (for drawing text in a packet list).
+pub fn font_ids() -> (u32, u32) {
+    (font_tpage(), font_clut())
+}
+
 pub const ST_HALF: u32 = 0;
 pub const ST_ADD: u32 = 1;
 pub const ST_SUB: u32 = 2;

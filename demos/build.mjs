@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { master } from './night-signal/master.mjs';
 
-const DEMOS = ['neon-coast', 'sound-lab', 'picture-show', 'albatross'];
+const DEMOS = ['neon-coast', 'sound-lab', 'picture-show', 'albatross', 'descent'];
 const DISCS = { 'night-signal': master };
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 const features = process.env.FEATURES ? ` --features ${process.env.FEATURES}` : '';

@@ -5,7 +5,7 @@ fs.mkdirSync('dist', { recursive: true });
 fs.cpSync('web/static', 'dist', { recursive: true });
 // standalone demo programs (prebuilt; see demos/)
 fs.mkdirSync('dist/demos', { recursive: true });
-for (const name of ['neon-coast', 'sound-lab', 'picture-show', 'albatross']) {
+for (const name of ['neon-coast', 'sound-lab', 'picture-show', 'albatross', 'descent']) {
   fs.copyFileSync(`demos/${name}/${name}.exe`, `dist/demos/${name}.exe`);
 }
 for (const name of ['night-signal']) {

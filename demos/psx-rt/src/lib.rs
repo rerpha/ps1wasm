@@ -8,7 +8,10 @@
 
 pub mod draw;
 pub mod font;
+pub mod gte;
 pub mod hw;
+pub mod ot;
+pub mod spu;
 
 core::arch::global_asm!(
     r#"
