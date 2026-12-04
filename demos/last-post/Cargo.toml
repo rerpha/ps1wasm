@@ -1,0 +1,15 @@
+[package]
+name = "last-post"
+version = "0.1.0"
+edition = "2021"
+description = "Last Post: an original 3D seaplane story for the PlayStation over a sun-lit terrain (no_std, mipsel-sony-psx)"
+license = "MIT"
+
+[dependencies]
+psx-rt = { path = "../psx-rt" }
+
+[[bin]]
+name = "last-post"
+path = "src/main.rs"
+test = false
+bench = false
