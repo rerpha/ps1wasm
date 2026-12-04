@@ -85,6 +85,9 @@ const colours = () => page.evaluate(() => {
   for (let i = 0; i < d.length; i += 4 * 7) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
   return s.size;
 });
+await page.click('#dream-btn');
+check(await waitFor(async () => (await colours()) > 100, 20000), '"Keeper\'s Dream" draws its first scene');
+await page.click('#btn-eject');
 await page.click('#sea-btn');
 check(await waitFor(async () => (await colours()) > 15, 15000), '"Albatross (2D)" draws its title');
 await page.click('#btn-eject');

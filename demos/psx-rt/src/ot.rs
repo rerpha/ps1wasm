@@ -22,14 +22,10 @@ pub const ST_ADD: u32 = 1;
 pub const ST_SUB: u32 = 2;
 pub const ST_QUARTER: u32 = 3;
 
-/// Draw mode word: texture page `tpage`, dithering, drawing to the display.
-const fn mode(tpage: u32, st: u32) -> u32 {
-    0xE100_0000 | tpage | (1 << 9) | (1 << 10) | (st << 5)
-}
-
 pub struct Frame {
     pub buf: usize,
     pos: usize,
+    to_display: bool,
     /// Texture page in draw-mode words (the font's, for text).
     pub tpage: u32,
     pub polys: u32,
@@ -37,25 +33,65 @@ pub struct Frame {
 
 impl Frame {
     pub const fn new(tpage: u32) -> Frame {
-        Frame { buf: 0, pos: 0, tpage, polys: 0 }
+        Frame { buf: 0, pos: 0, to_display: true, tpage, polys: 0 }
     }
 
     /// Clear this buffer's ordering table and set the draw environment for
     /// the buffer at VRAM y = 240 * `buf`.
     pub fn begin(&mut self, buf: usize) {
+        self.begin_area(buf, 0, buf as u32 * 240, 320, 240, true);
+    }
+
+    /// Like `begin`, drawing into the VRAM rectangle (x, y, w, h) with
+    /// coordinates relative to it. `to_display: false` keeps the GPU off the
+    /// lines of the field being shown (480-line interlaced drawing).
+    pub fn begin_area(&mut self, buf: usize, x: u32, y: u32, w: u32, h: u32, to_display: bool) {
         self.buf = buf;
         self.pos = 0;
         self.polys = 0;
+        self.to_display = to_display;
         hw::clear_ot(unsafe { &mut (*core::ptr::addr_of_mut!(OT))[buf] });
-        let y = buf as u32 * 240;
-        let t = self.tpage;
+        let m = self.mode(self.tpage, 0);
         let p = self.alloc(OT_ENV, 6);
-        p[0] = mode(t, 0);
+        p[0] = m;
         p[1] = 0xE200_0000;
-        p[2] = 0xE300_0000 | (y << 10);
-        p[3] = 0xE400_0000 | 319 | ((y + 239) << 10);
-        p[4] = 0xE500_0000 | (y << 11);
+        p[2] = 0xE300_0000 | x | (y << 10);
+        p[3] = 0xE400_0000 | (x + w - 1) | ((y + h - 1) << 10);
+        p[4] = 0xE500_0000 | x | (y << 11);
         p[5] = 0xE600_0000;
+    }
+
+    /// Draw mode word for texture page `tpage` and semi-transparency `st`.
+    pub fn mode(&self, tpage: u32, st: u32) -> u32 {
+        0xE100_0000 | tpage | (1 << 9) | ((self.to_display as u32) << 10) | (st << 5)
+    }
+
+    /// A raw packet of GP0 words at slot `z` (e.g. mask-bit settings).
+    pub fn words(&mut self, z: usize, w: &[u32]) {
+        let p = self.alloc(z, w.len());
+        p.copy_from_slice(w);
+    }
+
+    /// Gouraud-shaded textured quad: `uv` per corner, `clut` and `tpage`
+    /// ids (tpage includes depth bits 7-8 and the semi mode in bits 5-6);
+    /// colours modulate (0x808080 = as is).
+    #[allow(clippy::too_many_arguments)]
+    pub fn tquad(&mut self, z: usize, v: [u32; 4], c: [u32; 4], uv: [(u32, u32); 4], clut: u32, tpage: u32, semi: bool) {
+        self.polys += 1;
+        let t = |k: usize| uv[k].0 | (uv[k].1 << 8);
+        let p = self.alloc(z, 12);
+        p[0] = if semi { 0x3E00_0000 } else { 0x3C00_0000 } | c[0];
+        p[1] = v[0];
+        p[2] = (clut << 16) | t(0);
+        p[3] = c[1];
+        p[4] = v[1];
+        p[5] = (tpage << 16) | t(1);
+        p[6] = c[2];
+        p[7] = v[2];
+        p[8] = t(2);
+        p[9] = c[3];
+        p[10] = v[3];
+        p[11] = t(3);
     }
 
     /// Reserve a packet of `n` words at slot `z`; returns its payload.
@@ -88,11 +124,11 @@ impl Frame {
     /// Gouraud triangle; `st` = semi-transparency mode.
     pub fn tri(&mut self, z: usize, v: [u32; 3], c: [u32; 3], st: Option<u32>) {
         self.polys += 1;
-        let t = self.tpage;
+        let mw = st.map(|m| self.mode(self.tpage, m));
         let o = st.is_some() as usize;
         let p = self.alloc(z, 6 + o);
-        if let Some(m) = st {
-            p[0] = mode(t, m);
+        if let Some(m) = mw {
+            p[0] = m;
         }
         p[o] = if st.is_some() { 0x3200_0000 } else { 0x3000_0000 } | c[0];
         p[o + 1] = v[0];
@@ -105,11 +141,11 @@ impl Frame {
     /// Gouraud quad (corners 0 1 / 2 3).
     pub fn quad(&mut self, z: usize, v: [u32; 4], c: [u32; 4], st: Option<u32>) {
         self.polys += 1;
-        let t = self.tpage;
+        let mw = st.map(|m| self.mode(self.tpage, m));
         let o = st.is_some() as usize;
         let p = self.alloc(z, 8 + o);
-        if let Some(m) = st {
-            p[0] = mode(t, m);
+        if let Some(m) = mw {
+            p[0] = m;
         }
         p[o] = if st.is_some() { 0x3A00_0000 } else { 0x3800_0000 } | c[0];
         for k in 0..3 {
@@ -122,11 +158,11 @@ impl Frame {
     /// Rectangle in screen space.
     #[allow(clippy::too_many_arguments)]
     pub fn rect(&mut self, z: usize, x: i32, y: i32, w: i32, h: i32, c: u32, st: Option<u32>) {
-        let t = self.tpage;
+        let mw = st.map(|m| self.mode(self.tpage, m));
         let o = st.is_some() as usize;
         let p = self.alloc(z, 3 + o);
-        if let Some(m) = st {
-            p[0] = mode(t, m);
+        if let Some(m) = mw {
+            p[0] = m;
         }
         p[o] = if st.is_some() { 0x6200_0000 } else { 0x6000_0000 } | c;
         p[o + 1] = xy(x, y);
@@ -163,8 +199,9 @@ impl Frame {
             }
             cx += 8;
         }
+        let m = self.mode(tpage, 0);
         let p = self.alloc(0, 1);
-        p[0] = mode(tpage, 0);
+        p[0] = m;
     }
 
     /// Text centred on the screen.

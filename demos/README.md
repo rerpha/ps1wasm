@@ -6,6 +6,7 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 
 | Demo | Shows off |
 | --- | --- |
+| [Keeper's Dream](keepers-dream/README.md) | everything at once: GTE lighting, all texture depths and blend modes, 2000 particles, 480i, the mask bit, MDEC 24-bit, 24 SPU voices from a timer interrupt |
 | [Night Signal](night-signal/README.md) | the CD-ROM: booting from disc, ISO 9660, an 8-channel interleaved XA-ADPCM stream, CD audio through the SPU |
 | [Albatross](albatross/README.md) | the mask bit for darkness and light, CLUT cycling, a memory card save |
 | [The Descent](descent/README.md) | 3D: GTE lighting (NCDS) and depth cueing, NCLIP, AVSZ, ordering tables |
@@ -33,5 +34,5 @@ rustup toolchain install nightly --component rust-src
 node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
 ```
 
-`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test night_signal --test albatross --test descent --test last_post`
+`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test night_signal --test albatross --test descent --test last_post --test keepers_dream`
 boots them in the emulator.

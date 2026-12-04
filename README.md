@@ -9,12 +9,13 @@ A PS1 emulator written in Rust and compiled to WebAssembly, so it runs in a
 web browser.
 
 **Try it:** https://rerpha.github.io/ps1wasm/ — the start screen has
-demos made for this project (nothing else needed): **Night Signal** (a
+demos made for this project (nothing else needed): **Keeper's Dream** (a
+megademo pushing every part of the console), **Night Signal** (a
 radio story that boots from its own CD and streams XA audio), **Albatross**
 (night fishing through a reef, saved to the memory card), **Neon Coast**
 (3D open-city driving), **Sound Lab** (a music toy for the sound chip),
-**Picture Show** (MDEC video and 24-bit hi-res pictures) and a controller
-test. Or use **Use OpenBIOS** and drop in a homebrew game.
+**Picture Show** (MDEC video and 24-bit hi-res pictures), **The Descent**
+and **Last Post** (3D stories lit by the GTE) and a controller test. Or use **Use OpenBIOS** and drop in a homebrew game.
 
 ## Run it locally
 

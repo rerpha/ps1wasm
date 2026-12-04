@@ -10,6 +10,8 @@ pub mod draw;
 pub mod font;
 pub mod gte;
 pub mod hw;
+pub mod irq;
+pub mod mdec;
 pub mod ot;
 pub mod spu;
 

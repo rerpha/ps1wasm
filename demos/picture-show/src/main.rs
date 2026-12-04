@@ -11,7 +11,7 @@
 #![no_main]
 
 use psx_rt::draw::{self, rgb};
-use psx_rt::hw::{self, btn, gp1, r32, w32};
+use psx_rt::hw::{self, btn, gp1};
 
 pub struct Still {
     pub name: &'static [u8],
@@ -33,36 +33,7 @@ fn column(i: usize) -> &'static [u32] {
 
 // ---------------------------------------------------------------- MDEC
 
-const MDEC0: usize = 0x820; // command/data
-const MDEC1: usize = 0x824; // control/status
-
-fn mdec_init() {
-    w32(MDEC1, 0x8000_0000); // reset
-    w32(MDEC1, 0x6000_0000); // DMA in and out enabled
-    w32(0x0F0, r32(0x0F0) | 0x88); // DMA0, DMA1 on
-    w32(MDEC0, 0x4000_0001); // quant tables (luma + chroma, zigzag order)
-    for q in QUANT.chunks(4) {
-        w32(MDEC0, u32::from_le_bytes([q[0], q[1], q[2], q[3]]));
-    }
-    w32(MDEC0, 0x6000_0000); // IDCT scale table
-    for s in SCALE.chunks(2) {
-        w32(MDEC0, (s[0] as u16 as u32) | ((s[1] as u16 as u32) << 16));
-    }
-}
-
-/// Decode one stream into `out` (`out_words` words): output DMA first, then
-/// input, as the hardware's small FIFOs require.
-fn mdec_decode(input: &[u32], depth24: bool, out: &mut [u32]) {
-    let depth = if depth24 { 2 << 27 } else { 3 << 27 };
-    w32(MDEC0, 0x2000_0000 | depth | input.len() as u32);
-    w32(0x090, out.as_mut_ptr() as u32 & 0x00FF_FFFF);
-    w32(0x094, (((out.len() / 32) as u32) << 16) | 32);
-    w32(0x098, 0x0100_0200);
-    w32(0x080, input.as_ptr() as u32 & 0x00FF_FFFF);
-    w32(0x084, (((input.len() / 32) as u32) << 16) | 32);
-    w32(0x088, 0x0100_0201);
-    while r32(0x098) & (1 << 24) != 0 {}
-}
+use psx_rt::mdec;
 
 static mut BUF: [u32; 5760] = [0; 5760]; // one 16x480 column at 24 bits
 
@@ -72,7 +43,7 @@ fn show_still(s: &Still, depth24: bool) -> u32 {
     let t0 = hw::lines();
     for c in 0..40 {
         let words = if depth24 { 30 * 192 } else { 30 * 128 };
-        mdec_decode(column(s.first + c), depth24, &mut buf[..words]);
+        mdec::decode(column(s.first + c), depth24, &mut buf[..words]);
         let (x, w) = if depth24 { (c as u32 * 24, 24) } else { (c as u32 * 16, 16) };
         hw::upload(x, 0, w, 480, &buf[..words]);
     }
@@ -85,7 +56,7 @@ fn decode_frame(f: usize) -> u32 {
     let buf = unsafe { &mut *core::ptr::addr_of_mut!(BUF) };
     let t0 = hw::lines();
     for c in 0..10 {
-        mdec_decode(column(FRAMES[f] + c), false, &mut buf[..7 * 128]);
+        mdec::decode(column(FRAMES[f] + c), false, &mut buf[..7 * 128]);
         hw::upload(TEX_X + c as u32 * 16, 0, 16, 112, &buf[..7 * 128]);
     }
     hw::lines().wrapping_sub(t0) & 0xFFFF
@@ -141,7 +112,7 @@ fn ms_tenths(lines: u32) -> u32 {
 pub extern "C" fn rust_main() -> ! {
     hw::init();
     draw::init(960, 480);
-    mdec_init();
+    mdec::init(&QUANT, &SCALE);
 
     let mut cinema = true;
     let mut still = 0usize;

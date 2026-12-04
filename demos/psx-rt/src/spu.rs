@@ -69,6 +69,39 @@ pub fn key_off(v: usize) {
     }
 }
 
+/// Like `play`, with the envelope registers given (ADSR1, ADSR2) and
+/// separate left/right volumes.
+#[allow(clippy::too_many_arguments)]
+pub fn play_env(v: usize, off: u32, pitch: u16, l: u16, r: u16, adsr1: u16, adsr2: u16) {
+    let o = v * 16;
+    reg(o, l);
+    reg(o + 2, r);
+    reg(o + 4, pitch);
+    reg(o + 6, ((BASE + off) / 8) as u16);
+    reg(o + 8, adsr1);
+    reg(o + 10, adsr2);
+    if v < 16 {
+        reg(0x188, 1 << v);
+    } else {
+        reg(0x18A, 1 << (v - 16));
+    }
+}
+
+/// Voices that play the noise generator / are pitch-modulated by the voice
+/// below them (bit masks).
+pub fn noise_and_pmod(noise: u32, pmod: u32) {
+    reg(0x194, noise as u16);
+    reg(0x196, (noise >> 16) as u16);
+    reg(0x190, pmod as u16);
+    reg(0x192, (pmod >> 16) as u16);
+}
+
+/// Noise generator clock (6 bits: shift and step).
+pub fn noise_clock(n: u16) {
+    unsafe { CNT = (CNT & !0x3F00) | ((n & 0x3F) << 8) };
+    cnt(unsafe { CNT });
+}
+
 /// Volume (left, right) and pitch of a playing voice.
 pub fn set(v: usize, pitch: u16, l: u16, r: u16) {
     reg(v * 16, l.min(0x3FFF));

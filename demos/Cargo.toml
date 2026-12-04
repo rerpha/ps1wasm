@@ -2,7 +2,7 @@
 # with Rust nightly for mipsel-sony-psx: node demos/build.mjs
 [workspace]
 resolver = "2"
-members = ["psx-rt", "neon-coast", "sound-lab", "picture-show", "night-signal", "albatross", "descent", "last-post"]
+members = ["psx-rt", "neon-coast", "sound-lab", "picture-show", "night-signal", "albatross", "descent", "last-post", "keepers-dream"]
 
 [profile.release]
 opt-level = 3
