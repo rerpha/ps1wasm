@@ -10,3 +10,4 @@ bios/
 web/e2e/node_modules/
 test-assets/
 !web/static/openbios/openbios.bin
+!formats/tests/fixtures/mastered.bin
