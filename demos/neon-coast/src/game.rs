@@ -1,6 +1,7 @@
-//! Game logic: courier jobs, heat and police pursuits, camera, HUD, title.
-//! Original setting and characters: Milo (the driver) takes jobs from Rosa
-//! (the dispatcher) around the fictional city of Neon Coast.
+//! Game logic: the story, courier jobs, heat and police pursuits, camera,
+//! HUD, title. Original setting and characters: Rosa and Milo, a couple
+//! with a debt, pull one last job in the sunny, crooked city of Neon Coast,
+//! with half the town filming them on its phones.
 
 use crate::car::{self, Car, Input, Kind, FX};
 use crate::gfx::{self, Frame, ST_ADD, ST_HALF};
@@ -18,7 +19,124 @@ enum Mode {
     Title,
     Play,
     Paused,
+    /// The story's last card, over the city; then free driving.
+    Ending,
 }
+
+type Line = (u32, &'static [u8], &'static [u8]);
+
+/// A story mission: get to `pickup`, then to `drop` (in time if `secs`,
+/// with the police shaken off if `clean`).
+struct Mission {
+    title: &'static [u8],
+    pickup: (i32, &'static [u8]),
+    drop: (i32, &'static [u8]),
+    intro: [Line; 3],
+    got: [Line; 2],
+    /// Heat on the pickup (the alarm goes off, ...).
+    heat: i32,
+    secs: i32,
+    clean: bool,
+    done: [Line; 2],
+    pay: i32,
+}
+
+/// Places on the map: intersection (i, j) packed as i * 16 + j.
+const fn at(i: i32, j: i32) -> i32 {
+    i * 16 + j
+}
+
+const STORY: [Mission; 5] = [
+    Mission {
+        title: b"1. OUT",
+        pickup: (at(1, 9), b"COUNTY LOCKUP"),
+        drop: (at(8, 7), b"PALMS MOTEL"),
+        intro: [
+            (MILO, b"THREE YEARS. THEY LET HER", b"OUT AT SIX. DON'T BE LATE."),
+            (MILO, b"COUNTY LOCKUP. YELLOW BEAM.", b""),
+            (MILO, b"", b""),
+        ],
+        got: [(ROSA, b"YOU KEPT THE CAR. AND THE", b"HAIR. I'M NOT SURE ABOUT EITHER."), (MILO, b"MISSED YOU TOO. MOTEL?", b"")],
+        heat: 0,
+        secs: 0,
+        clean: false,
+        done: [(ROSA, b"WE OWE GATOR GUS TWENTY", b"GRAND. HE WANTS IT BY FRIDAY."), (ROSA, b"ONE LAST JOB, MILO.", b"THEN WE'RE GONE. FOR GOOD.")],
+        pay: 0,
+    },
+    Mission {
+        title: b"2. TOOLS",
+        pickup: (at(9, 1), b"DOC'S GARAGE"),
+        drop: (at(8, 7), b"PALMS MOTEL"),
+        intro: [
+            (ROSA, b"DOC HAS THE GEAR. HE CLOSES", b"WHEN THE GAME COMES ON."),
+            (MILO, b"WHICH GAME?", b""),
+            (ROSA, b"ANY GAME. DRIVE.", b""),
+        ],
+        got: [(MILO, b"DOC SAYS HI. AND THAT WE'RE", b"IDIOTS."), (ROSA, b"DOC'S RIGHT. GET BACK BEFORE", b"THE MANAGER COUNTS THE CARS.")],
+        heat: 0,
+        secs: 75,
+        clean: false,
+        done: [(ROSA, b"CORAL BANK. THE VAULT'S ON A", b"TIMER AT SUNSET. WE'LL BE THERE."), (MILO, b"ROMANTIC.", b"")],
+        pay: 0,
+    },
+    Mission {
+        title: b"3. THE SCORE",
+        pickup: (at(5, 5), b"CORAL BANK"),
+        drop: (at(0, 2), b"BOATHOUSE"),
+        intro: [
+            (ROSA, b"IN AND OUT. NOBODY GETS", b"HURT. NOBODY GETS FAMOUS."),
+            (MILO, b"CORAL BANK, DOWNTOWN.", b""),
+            (MILO, b"", b""),
+        ],
+        got: [(ROSA, b"SILENT ALARM! THEY'RE COMING.", b"LOSE THEM, THEN THE BOATHOUSE."), (MILO, b"SMILE, BABE. WE'RE ON CAMERA.", b"")],
+        heat: 3,
+        secs: 0,
+        clean: true,
+        done: [(ROSA, b"WE DID IT. WE ACTUALLY", b"DID IT."), (MILO, b"I THINK I LEFT MY SUNGLASSES", b"IN THE VAULT.")],
+        pay: 18000,
+    },
+    Mission {
+        title: b"4. GONE VIRAL",
+        pickup: (at(2, 6), b"CHANNEL 9"),
+        drop: (at(0, 2), b"BOATHOUSE"),
+        intro: [
+            (ROSA, b"A TOURIST FILMED THE CHASE.", b"TWO MILLION VIEWS. AND COUNTING."),
+            (ROSA, b"CHANNEL 9 HAS THE FULL TAPE", b"FOR THE SIX O'CLOCK NEWS."),
+            (MILO, b"IS MY GOOD SIDE IN IT?", b"I'LL GO GET IT."),
+        ],
+        got: [(MILO, b"GOT THE TAPE. THE INTERN", b"ASKED FOR AN AUTOGRAPH."), (ROSA, b"BACK HERE BEFORE THE", b"NEWS STARTS!")],
+        heat: 1,
+        secs: 70,
+        clean: false,
+        done: [(ROSA, b"THE TAPE'S IN THE BAY.", b"NOW WE PAY GUS."), (MILO, b"AND THEN?", b"")],
+        pay: 2000,
+    },
+    Mission {
+        title: b"5. SQUARE",
+        pickup: (at(10, 9), b"GATOR GUS'S MARINA"),
+        drop: (at(5, 0), b"THE CAUSEWAY"),
+        intro: [
+            (ROSA, b"AND THEN WE DRIVE TILL THE", b"ROAD RUNS OUT."),
+            (ROSA, b"GUS IS AT THE MARINA.", b"BRING THE BAG."),
+            (MILO, b"", b""),
+        ],
+        got: [(ROSA, b"GUS TOOK THE MONEY AND CALLED", b"THE COPS! THAT LIZARD!"), (MILO, b"HOLD ON. THE CAUSEWAY'S THE", b"ONLY WAY OUT. SHAKE THEM FIRST.")],
+        heat: 4,
+        secs: 0,
+        clean: true,
+        done: [(MILO, b"", b""), (MILO, b"", b"")],
+        pay: 0,
+    },
+];
+
+const ENDING: [&[u8]; 6] = [
+    b"THEY CROSSED THE CAUSEWAY WITH",
+    b"THE TOP DOWN, A FULL TANK, NO DEBTS",
+    b"AND FOUR MILLION VIEWS.",
+    b"",
+    b"NOBODY EVER FOUND THE SUNGLASSES.",
+    b"X: KEEP DRIVING",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Job {
@@ -51,7 +169,19 @@ pub struct Game {
     msg: [&'static [u8]; 2],
     msg_who: u32,
     msg_timer: i32,
-    msg_queue: Option<(&'static [u8], &'static [u8], u32)>,
+    queue: [Line; 4],
+    queued: usize,
+    /// Story mission (STORY.len(): the story is over, free driving), and
+    /// the frame its next step starts (0: none waiting).
+    story: usize,
+    next_at: u32,
+    /// The deliver needs the police shaken off first.
+    clean: bool,
+    place: &'static [u8],
+    /// People filming you: drifts and chases.
+    views: u32,
+    end_t: i32,
+    won: bool,
     big: Option<(&'static [u8], u32)>,
     big_timer: i32,
     pub perf_polys: u32,
@@ -91,7 +221,15 @@ impl Game {
             msg: [b"", b""],
             msg_who: ROSA,
             msg_timer: 0,
-            msg_queue: None,
+            queue: [(0, b"", b""); 4],
+            queued: 0,
+            story: 0,
+            next_at: 0,
+            clean: false,
+            place: b"",
+            views: 0,
+            end_t: 0,
+            won: false,
             big: None,
             big_timer: 0,
             perf_polys: 0,
@@ -124,6 +262,34 @@ impl Game {
         self.msg = [a, b];
         self.msg_who = who;
         self.msg_timer = 30 * 5;
+    }
+
+    /// Say `l` after what's being said (blank lines are skipped).
+    fn queue(&mut self, l: Line) {
+        if !l.1.is_empty() && self.queued < self.queue.len() {
+            self.queue[self.queued] = l;
+            self.queued += 1;
+        }
+    }
+
+    fn lines(&mut self, ls: &[Line]) {
+        for &l in ls {
+            self.queue(l);
+        }
+    }
+
+    /// Start story mission `self.story` (or a courier job once it's over).
+    fn start_mission(&mut self) {
+        self.next_at = 0;
+        let Some(m) = STORY.get(self.story) else { return self.new_job_delayed() };
+        self.job = Job::Pickup;
+        self.hot = false;
+        self.clean = false;
+        self.timer = 0;
+        self.marker = node(m.pickup.0);
+        self.place = m.pickup.1;
+        self.announce(m.title, rgb(255, 190, 60));
+        self.lines(&m.intro);
     }
 
     fn announce(&mut self, s: &'static [u8], color: u32) {
@@ -161,7 +327,7 @@ impl Game {
         self.heat = (self.heat + n).min(5);
         self.heat_timer = 0;
         if before == 0 && self.heat > 0 {
-            self.msg_queue = Some((b"COPS ON YOUR TAIL!", b"LOSE THEM - KEEP MOVING.", MILO));
+            self.queue((MILO, b"COPS ON YOUR TAIL!", b"LOSE THEM - KEEP MOVING."));
         }
     }
 
@@ -183,10 +349,18 @@ impl Game {
                 if pressed & (btn::START | btn::CROSS) != 0 {
                     self.mode = Mode::Play;
                     self.reset_player();
-                    self.say(ROSA, b"WELCOME BACK TO NEON COAST,", b"MILO. READY TO MAKE SOME CASH?");
-                    self.job = Job::Pickup;
-                    self.marker = self.random_node(2);
-                    self.msg_queue = Some((b"PICK UP THE PACKAGE AT THE", b"YELLOW BEAM. FOLLOW THE ARROW.", ROSA));
+                    self.tod = 6 * 256; // dawn: the gates open at six
+                    self.start_mission();
+                }
+                self.update_traffic();
+                return;
+            }
+            Mode::Ending => {
+                self.end_t += 1;
+                if self.end_t > 90 && pressed & (btn::START | btn::CROSS) != 0 {
+                    self.mode = Mode::Play;
+                    self.say(ROSA, b"ONE MORE LAP OF THE OLD TOWN?", b"MY COUSIN HAS DELIVERIES.");
+                    self.new_job_delayed();
                 }
                 self.update_traffic();
                 return;
@@ -281,8 +455,31 @@ impl Game {
 
         if self.msg_timer > 0 {
             self.msg_timer -= 1;
-        } else if let Some((a, b, who)) = self.msg_queue.take() {
+        } else if self.queued > 0 {
+            let (who, a, b) = self.queue[0];
+            self.queue.copy_within(1.., 0);
+            self.queued -= 1;
             self.say(who, a, b);
+        }
+        if self.next_at != 0 && self.frame >= self.next_at && self.queued == 0 {
+            if self.won {
+                // the causeway reached: the end
+                self.won = false;
+                self.story = STORY.len();
+                self.next_at = 0;
+                self.mode = Mode::Ending;
+                self.end_t = 0;
+            } else {
+                self.start_mission();
+            }
+        }
+        // views: people film drifts and chases
+        let lateral = ((self.player.vx * math::cos(self.player.yaw) - self.player.vz * math::sin(self.player.yaw)) >> 12).abs();
+        if lateral > 3 * FX && self.player.fwd_speed().abs() > 6 * FX {
+            self.views += 13 + self.views / 400;
+        }
+        if self.heat > 0 {
+            self.views += 2 * self.heat as u32;
         }
         self.big_timer = (self.big_timer - 1).max(0);
         self.shake = (self.shake - 1).max(0);
@@ -354,12 +551,18 @@ impl Game {
                 self.cash = (self.cash - 300).max(0);
                 self.heat = 0;
                 self.announce(b"BUSTED", rgb(80, 140, 255));
-                self.say(ROSA, b"THEY TOOK $300 IN 'FINES'.", b"I'LL GET YOU A NEW JOB.");
                 for cop in &mut self.cars[CIVS..CIVS + COPS] {
                     cop.active = false;
                 }
                 self.reset_player();
-                self.new_job();
+                self.queued = 0;
+                if self.story < STORY.len() {
+                    self.say(ROSA, b"BAIL TOOK $300. NO MORE", b"MISTAKES. WE GO AGAIN.");
+                    self.next_at = self.frame + 30 * 4;
+                } else {
+                    self.say(ROSA, b"THEY TOOK $300 IN 'FINES'.", b"I'LL GET YOU A NEW JOB.");
+                    self.new_job();
+                }
             }
         } else {
             self.busted_timer = 0;
@@ -382,6 +585,9 @@ impl Game {
     }
 
     fn update_job(&mut self) {
+        if self.story < STORY.len() {
+            return self.update_mission();
+        }
         let (px, pz) = (self.player.wx(), self.player.wz());
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
         match self.job {
@@ -391,8 +597,9 @@ impl Game {
                     self.marker = self.random_node(4);
                     let dist = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
                     self.timer = 30 * (12 + dist / 520);
+                    self.place = b"DROP";
                     self.say(MILO, b"GOT THE PACKAGE.", b"WHERE TO, ROSA?");
-                    self.msg_queue = Some((b"DROP POINT IS THE GREEN BEAM.", b"DON'T BE LATE.", ROSA));
+                    self.queue((ROSA, b"DROP POINT IS THE GREEN BEAM.", b"DON'T BE LATE."));
                     if self.hot {
                         self.add_heat(2);
                     }
@@ -420,19 +627,83 @@ impl Game {
         self.job = Job::Pickup;
         self.hot = self.job_n % 3 == 0;
         self.marker = self.random_node(3);
+        self.place = b"PICKUP";
         self.timer = 0;
-        self.msg_queue = Some(if self.hot {
-            (b"NEXT ONE'S HOT. EXPECT COPS.", b"DOUBLE PAY. YELLOW BEAM.", ROSA)
+        self.queue(if self.hot {
+            (ROSA, b"NEXT ONE'S HOT. EXPECT COPS.", b"DOUBLE PAY. YELLOW BEAM.")
         } else {
-            (b"NEW PICKUP IS MARKED.", b"FOLLOW THE ARROW.", ROSA)
+            (ROSA, b"NEW PICKUP IS MARKED.", b"FOLLOW THE ARROW.")
         });
+    }
+
+    /// The story mission's steps: pickup, then the drop (in time, clean).
+    fn update_mission(&mut self) {
+        if self.next_at != 0 {
+            return; // between steps
+        }
+        let m = &STORY[self.story];
+        let (px, pz) = (self.player.wx(), self.player.wz());
+        let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
+        match self.job {
+            Job::Pickup => {
+                if d < 200 {
+                    self.job = Job::Deliver;
+                    self.marker = node(m.drop.0);
+                    self.place = m.drop.1;
+                    self.timer = m.secs * 30;
+                    self.clean = m.clean;
+                    self.hot = m.heat > 0;
+                    self.queued = 0;
+                    self.msg_timer = 0;
+                    self.lines(&m.got);
+                    if m.heat > 0 {
+                        self.add_heat(m.heat);
+                        self.queued = self.queued.min(2); // no "cops on your tail" on top
+                    }
+                }
+            }
+            Job::Deliver => {
+                if m.secs > 0 {
+                    self.timer -= 1;
+                    if self.timer <= 0 {
+                        self.announce(b"TOO LATE", rgb(255, 80, 80));
+                        self.queued = 0;
+                        self.say(ROSA, b"TOO SLOW. WE GO AGAIN", b"FROM THE TOP.");
+                        self.next_at = self.frame + 30 * 4;
+                        return;
+                    }
+                }
+                if d < 200 {
+                    if self.clean && self.heat > 0 {
+                        if self.msg_timer == 0 {
+                            self.say(ROSA, b"NOT WITH THE COPS ON US!", b"LOSE THEM FIRST.");
+                        }
+                        return;
+                    }
+                    self.cash += m.pay;
+                    self.hot = false;
+                    self.queued = 0;
+                    self.msg_timer = 0;
+                    if self.story < STORY.len() - 1 {
+                        self.announce(b"DONE", rgb(80, 255, 120));
+                        self.lines(&m.done);
+                    }
+                    self.next_at = self.frame + 30 * 2;
+                    if self.story < STORY.len() - 1 {
+                        self.story += 1;
+                    } else {
+                        self.won = true; // the ending, once the lines are said
+                    }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ camera
 
     fn camera(&mut self) {
         let v = &mut self.view;
-        if self.mode == Mode::Title {
+        if self.mode == Mode::Title || self.mode == Mode::Ending {
             // slow orbit around downtown
             let a = (self.frame as i32 * 3) & 4095;
             let c = N * CELL / 2;
@@ -482,7 +753,10 @@ impl Game {
                 car::draw(v, f, c);
             }
         }
-        if self.mode != Mode::Title {
+        if self.mode == Mode::Ending {
+            car::draw(v, f, &self.player);
+            self.ending(f);
+        } else if self.mode != Mode::Title {
             car::draw(v, f, &self.player);
             self.draw_marker(f);
             self.perf_polys = f.polys;
@@ -572,9 +846,17 @@ impl Game {
         let (px, pz) = (self.player.wx(), self.player.wz());
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
         let n = fmt_num(&mut buf, b"", (d * 3 / 100) as u32, 1, b"M");
-        f.text(160 - (n as i32 * 4), 40, &buf[..n], rgb(255, 255, 255));
-        if self.job == Job::Deliver {
-            let s = (self.timer.max(0) + 29) / 30;
+        let w = (self.place.len() + 1 + n) as i32 * 8;
+        f.text(160 - w / 2, 40, self.place, rgb(255, 220, 150));
+        f.text(160 - w / 2 + (self.place.len() as i32 + 1) * 8, 40, &buf[..n], rgb(255, 255, 255));
+        // views: the city films you
+        if self.views > 0 {
+            let (v, suf): (u32, &[u8]) = if self.views >= 1_000_000 { (self.views / 1_000_000, b"M VIEWS") } else if self.views >= 1000 { (self.views / 1000, b"K VIEWS") } else { (self.views, b" VIEWS") };
+            let n = fmt_num(&mut buf, b"", v, 1, suf);
+            f.text(10, 34, &buf[..n], rgb(255, 120, 200));
+        }
+        if self.job == Job::Deliver && self.timer > 0 {
+            let s = (self.timer + 29) / 30;
             let mut tb = *b"TIME 0:00";
             tb[5] = b'0' + (s / 60).min(9) as u8;
             tb[7] = b'0' + ((s % 60) / 10) as u8;
@@ -582,7 +864,9 @@ impl Game {
             let c = if s <= 10 && (self.frame / 8) % 2 == 0 { rgb(255, 60, 60) } else { rgb(255, 255, 255) };
             f.text(124, 52, &tb, c);
         }
-        if self.hot {
+        if self.clean && self.heat > 0 && self.job == Job::Deliver {
+            f.text(112, 64, b"LOSE THE COPS", rgb(255, 90, 60));
+        } else if self.hot {
             f.text(138, 64, b"HOT!", rgb(255, 90, 60));
         }
         // dialogue
@@ -677,7 +961,8 @@ impl Game {
         let t = self.frame as i32;
         let y = 52 + ((math::sin(t * 40) * 4) >> 12);
         f.big_text(40, y, 24, b"NEON COAST", rgb(255, 90, 200), rgb(255, 190, 60));
-        f.text(84, y + 30, b"AN ORIGINAL PS1 HOMEBREW", rgb(120, 230, 255));
+        f.text(112, y + 30, b"ONE LAST JOB", rgb(120, 230, 255));
+        f.text(60, y + 44, b"A STORY OF ROSA AND MILO", rgb(255, 160, 210));
         if (self.frame / 15) % 2 == 0 {
             f.text(116, 150, b"PRESS START", rgb(255, 255, 255));
         }
@@ -687,6 +972,28 @@ impl Game {
         f.rect_st(0, 20, 180, 280, 40, rgb(20, 10, 30), ST_HALF);
         f.hud_state();
     }
+}
+
+impl Game {
+    fn ending(&self, f: &mut Frame) {
+        let shown = (self.end_t / 20).min(ENDING.len() as i32 - 1) as usize;
+        f.big_text(160 - 3 * 24, 40, 24, b"SQUARE", rgb(255, 190, 60), rgb(255, 90, 200));
+        for (k, l) in ENDING.iter().enumerate().take(shown + 1) {
+            let last = k == ENDING.len() - 1;
+            if last && (self.frame / 15) % 2 == 1 {
+                continue;
+            }
+            let c = if last { rgb(255, 255, 255) } else { rgb(230, 230, 240) };
+            f.text(160 - 4 * l.len() as i32, 100 + k as i32 * 13, l, c);
+        }
+        f.rect_st(0, 20, 92, 280, 86, rgb(20, 10, 30), ST_HALF);
+        f.hud_state();
+    }
+}
+
+/// World position of intersection `at(i, j)`.
+const fn node(p: i32) -> (i32, i32) {
+    ((p / 16) * CELL, (p % 16) * CELL)
 }
 
 /// Write prefix + zero-padded number + suffix into buf, returns length.

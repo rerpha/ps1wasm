@@ -1,9 +1,21 @@
-# Neon Coast
+# Neon Coast: One Last Job
 
 An original 3D open-city driving game for the PlayStation, made as a
-showcase for ps1wasm. Milo drives courier jobs for Rosa around the
-fictional seaside city of Neon Coast: pick up packages, beat the clock,
-and shake off the police when things get hot.
+showcase for ps1wasm. Rosa is out after three years, and she and Milo owe
+a loan shark called Gator Gus twenty grand by Friday. One last job in the
+sunny, crooked seaside city of Neon Coast, while half the town films them
+on its phones:
+
+1. **Out**: pick Rosa up from the county lockup at dawn.
+2. **Tools**: collect the gear from Doc's garage before he closes.
+3. **The Score**: Coral Bank at sunset; the silent alarm goes off, so lose
+   the police before the boathouse.
+4. **Gone Viral**: a tourist filmed the chase; get the tape from Channel 9
+   before the six o'clock news.
+5. **Square**: pay Gus at his marina, and get out over the causeway.
+
+Then keep driving: Rosa's cousin has deliveries. Drifts and chases get
+you **views**.
 
 All code, art (procedural textures, pixel font, models) and writing are
 original. It runs bare metal: no BIOS calls, no SDK.

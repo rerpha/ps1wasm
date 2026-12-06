@@ -141,7 +141,7 @@ const DEMOS: &[Demo] = &[
         &[("Gull Rock.cue", "demos/gull-rock.cue"), ("gull-rock.bin", "demos/gull-rock.bin")],
         "Gull Rock: X goes on. Radio: tune with ◀ ▶, △ log. Boat: X ahead, steer ◀ ▶, △ fishes. Dive: hold X, □ photo. Plane: bank ◀ ▶, climb ▲ ▼",
     ),
-    ("city-btn", &[("Neon Coast", "demos/neon-coast.exe")], "Neon Coast: Start to play — X gas, Square brake, O handbrake, Triangle camera, Select fast-forwards time"),
+    ("city-btn", &[("Neon Coast", "demos/neon-coast.exe")], "Neon Coast: One Last Job. Start to play — X gas, Square brake, O handbrake (drifts get views), Triangle camera, Select fast-forwards time"),
     ("synth-btn", &[("Sound Lab", "demos/sound-lab.exe")], "Sound Lab: switch on Analog, then play with the left stick; right stick pans and adds reverb"),
     ("mdec-btn", &[("Picture Show", "demos/picture-show.exe")], "Picture Show: X switches video / 24-bit gallery; in the gallery ◀ ▶ pick a picture, □ compares 15-bit"),
     ("demo-btn", &[("Controller demo", "test-files/controller.exe")], "Controller demo: every button lights up — try the keys, a gamepad or the touch controls"),

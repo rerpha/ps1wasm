@@ -75,3 +75,23 @@ fn holding_cross_drives_the_car() {
     let diff = |a: &[[u8; 3]], b: &[[u8; 3]]| a.iter().zip(b).filter(|(x, y)| x != y).count();
     assert!(diff(&before, &after) > 3 * diff(&before, &idle).max(2000), "the view moves when accelerating");
 }
+
+#[test]
+fn the_story_begins_at_the_county_lockup() {
+    let mut p = boot();
+    p.set_buttons(0, START);
+    frames(&mut p, 6);
+    p.set_buttons(0, 0);
+    frames(&mut p, 30);
+    // the mission title in big orange letters, and the place's name (gold)
+    // above the distance
+    let (w, px) = screen(&p);
+    let near = |c: [u8; 3], t: [u8; 3]| (0..3).all(|k| c[k].abs_diff(t[k]) < 24);
+    let place = (36..50).flat_map(|y| (40..280).map(move |x| (x, y))).filter(|&(x, y)| near(px[y * w + x], [255, 222, 148])).count();
+    assert!(place > 40, "the destination's name: {} pixels", place);
+    let title = (90..130).flat_map(|y| (60..260).map(move |x| (x, y))).filter(|&(x, y)| {
+        let [r, g, b] = px[y * w + x];
+        r > 200 && g > 120 && g < 210 && b < 90
+    }).count();
+    assert!(title > 150, "\"1. OUT\": {} pixels", title);
+}

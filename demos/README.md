@@ -9,7 +9,7 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 | [Spindle](spindle/README.md) | a CD player: CD-DA, the TOC, a live spectrum from the SPU capture buffers, a feedback visualiser |
 | [Keeper's Dream](keepers-dream/README.md) | everything at once: GTE lighting, all texture depths and blend modes, 2000 particles, 480i, the mask bit, MDEC 24-bit, 24 SPU voices from a timer interrupt |
 | [Gull Rock](gull-rock/README.md) | four chapters on one CD: XA streaming from disc, the mask bit for light and dark, GTE lighting under water and a 3D terrain at dawn; memory card saves |
-| [Neon Coast](neon-coast/README.md) | 3D: GTE, ordering tables, textures, fog, lighting |
+| [Neon Coast](neon-coast/README.md) | a five-mission crime-caper story in a 3D open city: GTE, ordering tables, textures, fog, lighting |
 | [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
 | [Picture Show](picture-show/README.md) | the MDEC, 24-bit colour, 640x480 interlaced, video as a texture |
 
