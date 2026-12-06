@@ -135,7 +135,6 @@ const DEMOS: &[Demo] = &[
         &[("Spindle.cue", "demos/spindle.cue"), ("spindle.bin", "demos/spindle.bin")],
         "Spindle: X play/pause, L1/R1 tracks, ◀ ▶ seek, L2/R2 volume, ○ output mode, △ visualiser",
     ),
-    ("dream-btn", &[("Keeper's Dream", "demos/keepers-dream.exe")], "Keeper's Dream: six scenes pushing every part of the PS1, with music. X skips to the next scene, △ hides the counters"),
     (
         "rock-btn",
         &[("Gull Rock.cue", "demos/gull-rock.cue"), ("gull-rock.bin", "demos/gull-rock.bin")],

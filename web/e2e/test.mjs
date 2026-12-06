@@ -85,9 +85,6 @@ const colours = () => page.evaluate(() => {
   for (let i = 0; i < d.length; i += 4 * 7) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
   return s.size;
 });
-await page.click('#dream-btn');
-check(await waitFor(async () => (await colours()) > 100, 20000), '"Keeper\'s Dream" draws its first scene');
-await page.click('#btn-eject');
 await page.click('#city-btn');
 check(await waitFor(async () => (await colours()) > 200, 15000), '"Neon Coast (3D)" renders the 3D city');
 await page.click('#btn-eject');

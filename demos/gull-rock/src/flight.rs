@@ -657,7 +657,7 @@ impl Game {
             l[14] = b'0' + (s % 60 / 10) as u8;
             l[15] = b'0' + (s % 10) as u8;
             f.text_c(112, &l, ink);
-            f.text_c(130, b"THE END. THANK YOU FOR PLAYING!", rgb(170, 160, 150));
+            f.text_c(130, b"X: GO ON", rgb(170, 160, 150));
         }
         if self.phase != Phase::Fly || self.next >= STOPS.len() {
             return;

@@ -9,6 +9,9 @@
 //!      bathysphere (GTE 3D, lighting, fog).
 //! IV.  Last Post: fly the morning mail round the islands in the seaplane
 //!      (GTE terrain, sky, flight).
+//! V.   The Keeper's Dream: Ada sleeps at last, and dreams: a megademo of
+//!      six scenes, each pushing a part of the machine, to a score on all
+//!      24 SPU voices driven by a timer interrupt.
 //!
 //! The memory card keeps the furthest chapter reached, so the title can
 //! continue from it.
@@ -17,6 +20,7 @@
 #![no_main]
 
 mod dive;
+mod dream;
 mod flight;
 mod memcard;
 mod radio;
@@ -27,7 +31,7 @@ use psx_rt::gte::{cos, sin};
 use psx_rt::hw::{self, btn};
 use psx_rt::ot::{self, Frame, ST_ADD};
 
-const CHAPTERS: [(&[u8], &[u8], [&[u8]; 3]); 4] = [
+const CHAPTERS: [(&[u8], &[u8], [&[u8]; 3]); 5] = [
     (
         b"I. THE NIGHT SIGNAL",
         b"TUNE THE RADIO, FIND THE MAYDAY",
@@ -48,6 +52,11 @@ const CHAPTERS: [(&[u8], &[u8], [&[u8]; 3]); 4] = [
         b"FLY THE MORNING MAIL",
         [b"THE SEA IS CALM. THE ISLANDS HAVE HAD NO", b"POST SINCE THE STORM, AND TEO'S SEAPLANE", b"IS FUELLED. FOUR STOPS BEFORE BREAKFAST."],
     ),
+    (
+        b"V. THE KEEPER'S DREAM",
+        b"ADA SLEEPS, AND DREAMS",
+        [b"THE MAIL IS IN. THE CREW ARE HOME. ADA", b"CLIMBS THE STAIRS ONE LAST TIME, LIES", b"DOWN BY THE LAMP, AND SLEEPS."],
+    ),
 ];
 
 fn run_chapter(k: usize) {
@@ -55,7 +64,8 @@ fn run_chapter(k: usize) {
         0 => radio::run(),
         1 => sea::run(),
         2 => dive::run(),
-        _ => flight::run(),
+        3 => flight::run(),
+        _ => dream::run(),
     }
 }
 
@@ -149,7 +159,7 @@ fn show(frame: &mut Frame, buf: &mut usize, first: bool) {
 
 /// The title: pick a chapter (as far as the card says you've got).
 fn title(log: Option<memcard::Log>) -> usize {
-    let reached = log.map_or(0, |l| l.chapter.min(3) as usize);
+    let reached = log.map_or(0, |l| (l.chapter as usize).min(CHAPTERS.len() - 1));
     let mut sel = reached;
     let mut frame = Frame::new(8);
     let mut buf = 0;
@@ -173,7 +183,7 @@ fn title(log: Option<memcard::Log>) -> usize {
         frame.big_text(22, 30, b"GULL ROCK", rgb(255, 224, 150), 3);
         frame.text(24, 62, b"A NIGHT AT THE LIGHTHOUSE", rgb(150, 150, 180));
         for (k, (name, what, _)) in CHAPTERS.iter().enumerate() {
-            let y = 172 + k as i32 * 14;
+            let y = 160 + k as i32 * 12;
             let open = k <= reached;
             let c = match (open, k == sel) {
                 (true, true) => rgb(255, 230, 160),
@@ -185,7 +195,7 @@ fn title(log: Option<memcard::Log>) -> usize {
             }
             frame.text(26, y, if open { name } else { b"..." }, c);
             if k == sel {
-                frame.text(26, 232 - 4, what, rgb(110, 120, 150));
+                frame.text(26, 226, what, rgb(110, 120, 150));
             }
         }
         let note: &[u8] = match log {

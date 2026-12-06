@@ -6,7 +6,7 @@
 //! 14-17 piano, 18 wind (noise generator), 19-21 harmony bells, 22 the
 //! vibrato oscillator (silent) and 23 the lead it pitch-modulates.
 
-use crate::assets::*;
+use super::assets::*;
 use psx_rt::spu;
 
 pub const TICK_HZ: u32 = 240;
@@ -28,7 +28,7 @@ pub fn ticks() -> u32 {
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TICKS)) }
 }
 pub fn section() -> u32 {
-    (step() / STEPS_PER_SECTION) % SECTIONS
+    (step() / STEPS_PER_SECTION).min(SECTIONS - 1)
 }
 /// Position in the current section in 1/240 s ticks.
 pub fn section_ticks() -> u32 {
@@ -92,6 +92,11 @@ fn play(v: usize, inst: u32, note: u8, vol: u16, pan: i32, env: (u16, u16)) {
 }
 
 pub fn init() {
+    unsafe {
+        TICKS = 0;
+        STEP = 0;
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(SKIP_TO), None);
+    }
     spu::reverb(
         0x0F | (0xF << 6) | (0xF << 14) | (0x7 << 19) | (1 << 23), // strings, bells, piano, harmony, lead
         0x2800,

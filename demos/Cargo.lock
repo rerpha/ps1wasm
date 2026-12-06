@@ -10,13 +10,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keepers-dream"
-version = "0.1.0"
-dependencies = [
- "psx-rt",
-]
-
-[[package]]
 name = "neon-coast"
 version = "0.1.0"
 dependencies = [

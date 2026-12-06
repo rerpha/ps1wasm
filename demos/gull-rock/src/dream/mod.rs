@@ -1,5 +1,5 @@
-//! Keeper's Dream — a megademo for the PlayStation, made for ps1wasm.
-//! After the long night of Gull Rock, Ada the lighthouse keeper sleeps
+//! Chapter V, The Keeper's Dream — a megademo epilogue.
+//! After the long night and the morning's work, Ada the lighthouse keeper sleeps
 //! at last, and the light turns on in her dream: six scenes, each pushing a
 //! different part of the machine, to a score on all 24 SPU voices.
 //!
@@ -15,8 +15,6 @@
 //! The music runs from a timer interrupt (a bare-metal exception handler);
 //! the scenes follow its position. No BIOS calls.
 
-#![no_std]
-#![no_main]
 
 mod music;
 
@@ -27,13 +25,13 @@ use psx_rt::ot::{self, Frame, ST_ADD, ST_HALF, ST_QUARTER, ST_SUB};
 use psx_rt::{irq, mdec, spu};
 
 mod assets {
-    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+    include!(concat!(env!("OUT_DIR"), "/dream_assets.rs"));
 }
 use assets::*;
 
 #[repr(C, align(4))]
 struct Aligned<T: ?Sized>(T);
-static DATA: &Aligned<[u8]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/data.bin")));
+static DATA: &Aligned<[u8]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/dream_data.bin")));
 
 fn bytes(a: (usize, usize)) -> &'static [u8] {
     &DATA.0[a.0..a.0 + a.1]
@@ -652,8 +650,8 @@ fn display_mode(sec: u32) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// Play the dream through once (X skips a scene); returns at the end.
+pub fn run() {
     hw::init();
     upload_textures();
     gte::set_screen(160, 120, 240);
@@ -682,8 +680,11 @@ pub extern "C" fn rust_main() -> ! {
         let press = pad.buttons & !prev_pad;
         prev_pad = pad.buttons;
         let sec = music::section();
+        if music::step() >= music::SECTIONS * music::STEPS_PER_SECTION || press & (btn::CROSS | btn::START) != 0 && sec == music::SECTIONS - 1 {
+            break; // the dream is over
+        }
         if press & (btn::CROSS | btn::START) != 0 {
-            music::skip_to((sec + 1) % music::SECTIONS);
+            music::skip_to(sec + 1);
         }
         if press & btn::TRIANGLE != 0 {
             hud.show = !hud.show;
@@ -776,5 +777,10 @@ pub extern "C" fn rust_main() -> ! {
                 buf ^= 1;
             }
         }
+    }
+    irq::enable(false);
+    spu::reverb(0, 0);
+    for v in 0..24 {
+        spu::key_off(v);
     }
 }

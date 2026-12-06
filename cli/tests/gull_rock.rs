@@ -1,7 +1,8 @@
 //! Gull Rock (demos/gull-rock): four chapters on one CD, booted through
 //! OpenBIOS. The radio streams interleaved XA-ADPCM from the disc; the sea is
 //! lit with the GPU mask bit; the dive and the flight are GTE 3D. The memory
-//! card keeps the furthest chapter reached.
+//! card keeps the furthest chapter reached. The epilogue is a megademo:
+//! six scenes in their video modes, a score driven by a timer interrupt.
 
 use ps1wasm_cli::testkit::host;
 use ps1wasm_core::bus::Size;
@@ -316,4 +317,78 @@ fn dawn_sky_over_the_sea_and_the_first_delivery() {
         }
     }
     assert!(chimed, "the delivery chime plays at Gull Rock");
+}
+
+// ---------------------------------------------------------------- chapter V
+
+fn dream() -> Psx {
+    let mut p = chapter(4);
+    frames(&mut p, 200);
+    p
+}
+
+fn next_scene(p: &mut Psx) {
+    hold(p, CROSS, 4);
+    frames(p, 60); // the change happens on the next 16th note
+}
+
+fn voices_on(p: &Psx) -> usize {
+    p.bus.spu.voices.iter().filter(|v| v.phase != Phase::Off).count()
+}
+
+#[test]
+fn six_scenes_in_their_video_modes() {
+    let mut p = dream();
+    let mut seen = vec![];
+    for scene in 0..6 {
+        if scene > 0 {
+            next_scene(&mut p);
+        }
+        frames(&mut p, 90);
+        let g = &p.bus.gpu;
+        seen.push((g.interlace, g.depth24, colours(&screen(&p))));
+    }
+    // I-III and VI: 320x240, 15-bit
+    for s in [0, 1, 2, 5] {
+        assert_eq!((seen[s].0, seen[s].1), (false, false), "scene {}", s + 1);
+        assert!(seen[s].2 > 40, "scene {} draws ({} colours)", s + 1, seen[s].2);
+    }
+    assert_eq!((seen[3].0, seen[3].1), (true, false), "the storm: 480 lines interlaced");
+    assert_eq!((seen[4].0, seen[4].1), (true, true), "the memory: 24-bit");
+    assert!(seen[4].2 > 1000, "an MDEC-decoded painting ({} colours)", seen[4].2);
+    assert_eq!(p.bus.unhandled_io, 0);
+}
+
+#[test]
+fn the_score_plays_from_the_timer_interrupt() {
+    let mut p = dream();
+    next_scene(&mut p); // the tide
+    next_scene(&mut p); // the swarm: drums, bass, bells, lead
+    let mut most = 0;
+    for _ in 0..40 {
+        frames(&mut p, 6);
+        most = most.max(voices_on(&p));
+    }
+    assert!(most >= 12, "{} voices at once", most);
+    // the lead is pitch-modulated by voice 22 (vibrato)
+    assert_ne!(p.bus.spu.voices[22].phase, Phase::Off, "the vibrato oscillator runs");
+    // time keeps going with the main loop busy: interrupts drive the music
+    let before: Vec<u16> = p.bus.spu.voices.iter().map(|v| v.pitch).collect();
+    frames(&mut p, 120);
+    let after: Vec<u16> = p.bus.spu.voices.iter().map(|v| v.pitch).collect();
+    assert_ne!(before, after, "notes change");
+}
+
+#[test]
+fn after_the_dream_the_title_returns() {
+    let mut p = dream();
+    for _ in 0..5 {
+        next_scene(&mut p);
+    }
+    next_scene(&mut p); // X in the last scene: the end
+    frames(&mut p, 60);
+    let g = &p.bus.gpu;
+    assert!(!g.interlace && !g.depth24, "back to 320x240");
+    assert!(brightness(&screen(&p), 0, 0, 320, 150) > 20.0, "the title's night sky");
+    assert_eq!(saved_chapter(&p), Some(4));
 }

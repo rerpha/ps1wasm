@@ -7,8 +7,7 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 | Demo | Shows off |
 | --- | --- |
 | [Spindle](spindle/README.md) | a CD player: CD-DA, the TOC, a live spectrum from the SPU capture buffers, a feedback visualiser |
-| [Keeper's Dream](keepers-dream/README.md) | everything at once: GTE lighting, all texture depths and blend modes, 2000 particles, 480i, the mask bit, MDEC 24-bit, 24 SPU voices from a timer interrupt |
-| [Gull Rock](gull-rock/README.md) | four chapters on one CD: XA streaming from disc, the mask bit for light and dark, GTE lighting under water and a 3D terrain at dawn; memory card saves |
+| [Gull Rock](gull-rock/README.md) | five chapters on one CD: XA streaming from disc, the mask bit for light and dark, GTE lighting under water, a 3D terrain at dawn, and a megademo epilogue (480i, MDEC 24-bit, 24 SPU voices from a timer interrupt); memory card saves |
 | [Neon Coast](neon-coast/README.md) | a five-mission crime-caper story in a 3D open city: GTE, ordering tables, textures, fog, lighting |
 | [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
 | [Picture Show](picture-show/README.md) | the MDEC, 24-bit colour, 640x480 interlaced, video as a texture |
@@ -34,5 +33,5 @@ rustup toolchain install nightly --component rust-src
 node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
 ```
 
-`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test gull_rock --test keepers_dream --test spindle`
+`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test gull_rock --test spindle`
 boots them in the emulator.
