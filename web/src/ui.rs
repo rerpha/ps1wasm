@@ -620,6 +620,15 @@ fn pointer(app: &Shared) {
 
 fn window_events(app: &Shared) {
     let w = window();
+    {
+        // no browser menu on right-click while a game is loaded
+        let app = app.clone();
+        on(&w, "contextmenu", move |e| {
+            if app.try_borrow().is_ok_and(|a| a.game.is_some()) {
+                e.prevent_default();
+            }
+        });
+    }
     on(&w, "dragover", |e| {
         e.prevent_default();
         show("drop", true);
