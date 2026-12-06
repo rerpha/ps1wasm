@@ -7,7 +7,8 @@ sunny, crooked seaside city of Neon Coast, while half the town films them
 on its phones:
 
 1. **Out**: pick Rosa up from the county lockup at dawn.
-2. **Tools**: collect the gear from Doc's garage before he closes.
+2. **Wheels**: steal a Coaster GT from the Sunset Hotel valet and get it to
+   Doc's for new plates.
 3. **The Score**: Coral Bank at sunset; the silent alarm goes off, so lose
    the police before the boathouse.
 4. **Gone Viral**: a tourist filmed the chase; get the tape from Channel 9
@@ -27,6 +28,12 @@ Then keep driving: Rosa's cousin has deliveries.
   run off, a stolen police car keeps its lights (and brings the heat).
   Pedestrians walk the sidewalks, scatter from fast cars and get knocked
   flat; the city posts about it all on its social feed.
+- **Cars**: sedans, Coaster GT sports cars (fast), pickups (slow, tough
+  looking) and taxis, each handling its own way; steal what you want.
+- **Police**: at three stars a helicopter joins in, its spotlight on you
+  (it keeps the heat on while it's overhead, but a fast car can lose it).
+- **24/7 stores** (green on the map): hold □ at the door on foot to empty
+  the till: quick money, two stars, and the store shuts for a while.
 - **Radio**: three stations of original music sequenced on the SPU from a
   timer interrupt: NEON 99.1 (synthwave), CALIENTE 104 (reggaeton) and
   GATOR COUNTRY 88.3 (swamp rock), two songs each, keeping time even when
@@ -66,6 +73,7 @@ original. It runs bare metal: no BIOS calls, no SDK.
 | R2 | change camera |
 | △ | get out; get in (any car: the driver runs, the police notice) |
 | on foot: ▲ / ✕ (run), ◀ ▶ | walk, turn |
+| on foot at a 24/7: □ (hold) | rob it |
 | ▲ / ▼, ✕ | garage menu: choose, buy (△ leaves) |
 | Select (hold) | fast-forward the time of day |
 | Start | start, pause |

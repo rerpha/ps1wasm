@@ -19,6 +19,10 @@ const CIVS: usize = 14;
 const COPS: usize = 4;
 const PEDS: usize = 16;
 
+/// The 24/7 stores: their blocks (the door is on the front building).
+const STORE_BLOCKS: [(i32, i32); 4] = [(2, 2), (6, 3), (3, 7), (7, 7)];
+const STORE_SHUT: u32 = 30 * 150; // ticks a robbed store stays closed
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Title,
@@ -50,6 +54,9 @@ struct Mission {
     hour: i32,
     /// Views the mission brings (the city films the chase).
     views: u32,
+    /// The pickup is a car to steal (a sports car, parked there): driving
+    /// any Coaster GT does it.
+    steal: bool,
 }
 
 /// Places on the map: intersection (i, j) packed as i * 16 + j.
@@ -75,24 +82,26 @@ const STORY: [Mission; 5] = [
         pay: 0,
         hour: 6,
         views: 0,
+        steal: false,
     },
     Mission {
-        title: b"2. TOOLS",
-        pickup: (at(9, 1), b"DOC'S GARAGE"),
-        drop: (at(8, 7), b"PALMS MOTEL"),
+        title: b"2. WHEELS",
+        pickup: (at(9, 5), b"SUNSET HOTEL VALET"),
+        drop: (at(9, 1), b"DOC'S GARAGE"),
         intro: [
-            (ROSA, b"DOC HAS THE GEAR. HE CLOSES", b"WHEN THE GAME COMES ON."),
-            (MILO, b"WHICH GAME?", b""),
-            (ROSA, b"ANY GAME. DRIVE.", b""),
+            (ROSA, b"THE BANK JOB NEEDS A FAST CAR.", b"NOT THIS ONE."),
+            (MILO, b"HEY. SHE HAS FEELINGS.", b""),
+            (ROSA, b"A COASTER GT IS SITTING AT THE", b"SUNSET HOTEL VALET. GO GET IT."),
         ],
-        got: [(MILO, b"DOC SAYS HI. AND THAT WE'RE", b"IDIOTS."), (ROSA, b"DOC'S RIGHT. GET BACK BEFORE", b"THE MANAGER COUNTS THE CARS.")],
-        heat: 0,
-        secs: 75,
+        got: [(MILO, b"OH, SHE'S BEAUTIFUL. AND", b"THE VALET'S CALLING THE COPS."), (ROSA, b"DOC'S GARAGE. HE'LL SWAP", b"THE PLATES.")],
+        heat: 1,
+        secs: 0,
         clean: false,
         done: [(ROSA, b"CORAL BANK. THE VAULT'S ON A", b"TIMER AT SUNSET. WE'LL BE THERE."), (MILO, b"ROMANTIC.", b"")],
         pay: 0,
         hour: 13,
         views: 0,
+        steal: true,
     },
     Mission {
         title: b"3. THE SCORE",
@@ -111,6 +120,7 @@ const STORY: [Mission; 5] = [
         pay: 18000,
         hour: 18,
         views: 2_000_000,
+        steal: false,
     },
     Mission {
         title: b"4. GONE VIRAL",
@@ -129,6 +139,7 @@ const STORY: [Mission; 5] = [
         pay: 2000,
         hour: 17,
         views: 0,
+        steal: false,
     },
     Mission {
         title: b"5. SQUARE",
@@ -147,6 +158,7 @@ const STORY: [Mission; 5] = [
         pay: 0,
         hour: 21,
         views: 1_000_000,
+        steal: false,
     },
 ];
 
@@ -229,6 +241,16 @@ pub struct Game {
     car_color: u32,
     post: (&'static [u8], &'static [u8]),
     post_t: i32,
+    /// The car a mission wants stolen (its slot), kept from recycling.
+    target: Option<usize>,
+    /// The police helicopter: up, position (world * FX), spotlight lag.
+    heli: (bool, i32, i32),
+    /// The stores' doors (world), the tick each reopens, and the hold-up.
+    stores: [Option<(i32, i32)>; 4],
+    shut: [u32; 4],
+    rob_t: i32,
+    /// The name of the car just got into, shown for a moment.
+    caption: (&'static [u8], i32),
     /// The station/song caption's time left, and the song last announced.
     radio_popup: i32,
     song_seen: (usize, u32),
@@ -296,6 +318,12 @@ impl Game {
             car_color: rgb(255, 60, 150),
             post: (b"", b""),
             post_t: 0,
+            target: None,
+            heli: (false, 0, 0),
+            stores: [None; 4],
+            shut: [0; 4],
+            rob_t: 0,
+            caption: (b"", 0),
             radio_popup: 0,
             song_seen: (0, 0),
             cash_seen: 250,
@@ -312,6 +340,14 @@ impl Game {
         g.reset_player();
         for k in 0..CIVS {
             car::spawn_civilian(&mut g.cars[k], &mut g.rng);
+        }
+        // each store's door: in front of its block's front building
+        for (k, &(i, j)) in STORE_BLOCKS.iter().enumerate() {
+            if let Some(b) = world::block(i, j) {
+                if let Some(bl) = b.b[..b.nb as usize].iter().min_by_key(|bl| bl.z0) {
+                    g.stores[k] = Some((i * CELL + (bl.x0 as i32 + bl.x1 as i32) / 2, j * CELL + bl.z0 as i32 - 26));
+                }
+            }
         }
         g
     }
@@ -370,11 +406,16 @@ impl Game {
     /// no car near (Err).
     fn car_near(&self) -> Result<Option<usize>, ()> {
         let (px, pz) = self.pos();
-        let near = |c: &Car| c.active && math::len2(c.wx() - px, c.wz() - pz) < 120;
-        if near(&self.player) {
-            return Ok(None);
+        let dist = |c: &Car| if c.active { math::len2(c.wx() - px, c.wz() - pz) } else { i32::MAX };
+        // the nearest car in reach: his own, or someone else's
+        let mut best = (dist(&self.player), None);
+        for k in 0..CIVS + COPS {
+            let d = dist(&self.cars[k]);
+            if d < best.0 {
+                best = (d, Some(k));
+            }
         }
-        (0..CIVS + COPS).find(|&k| near(&self.cars[k])).map(Some).ok_or(())
+        if best.0 < 120 { Ok(best.1) } else { Err(()) }
     }
 
     /// Into the car nearby: his own, or anyone's (the driver runs, and the
@@ -413,6 +454,7 @@ impl Game {
         }
         self.on_foot = false;
         self.me.active = false;
+        self.caption = (self.player.model.name(), 60);
     }
 
     fn cop_near(&self, r: i32) -> bool {
@@ -424,6 +466,76 @@ impl Game {
     fn feed(&mut self, who: &'static [u8], what: &'static [u8]) {
         self.post = (who, what);
         self.post_t = 30 * 5;
+    }
+
+    /// From three stars the police send a helicopter: it follows Milo a
+    /// bit slower than a fast car, and while it's overhead the heat stays.
+    fn update_heli(&mut self) {
+        let (px, pz) = self.pos();
+        let (on, hx, hz) = self.heli;
+        if self.heat >= 3 {
+            if !on {
+                // in from ahead, where the chase camera looks
+                let yaw = if self.on_foot { self.me.yaw } else { self.player.yaw };
+                self.heli = (true, (px + (math::sin(yaw) * 1600 >> 12)) * FX, (pz + (math::cos(yaw) * 1600 >> 12)) * FX);
+                self.feed(b"@NEONCOAST_SCANNER", b"AIR UNIT JOINING THE PURSUIT.");
+                return;
+            }
+            // hold station ahead of Milo, so it's in view of the chase camera
+            let (vx, vz) = if self.on_foot { (0, 0) } else { (self.player.vx, self.player.vz) };
+            let (ax, az) = (px * FX + vx * 18, pz * FX + vz * 18);
+            let (dx, dz) = (ax - hx, az - hz);
+            let d = math::len2(dx / FX, dz / FX).max(1);
+            let step = (40 * FX).min(d * FX / 6);
+            self.heli.1 += dx / d * step / FX;
+            self.heli.2 += dz / d * step / FX;
+        } else if on {
+            // off home, out of sight
+            self.heli.1 += 30 * FX;
+            self.heli.2 -= 30 * FX;
+            if math::len2(self.heli.1 / FX - px, self.heli.2 / FX - pz) > 5000 {
+                self.heli.0 = false;
+            }
+        }
+    }
+
+    /// Ground distance from the helicopter, if it's up.
+    fn heli_dist(&self) -> Option<i32> {
+        let (px, pz) = self.pos();
+        self.heli.0.then(|| math::len2(self.heli.1 / FX - px, self.heli.2 / FX - pz))
+    }
+
+    /// The store whose door Milo is at, on foot.
+    fn store_here(&self) -> Option<usize> {
+        if !self.on_foot {
+            return None;
+        }
+        let (px, pz) = self.pos();
+        (0..self.stores.len()).find(|&k| self.stores[k].is_some_and(|(x, z)| math::len2(x - px, z - pz) < 60))
+    }
+
+    /// Hold Square at a store's door: the till, two stars, and the store
+    /// closes for a while.
+    fn update_store(&mut self, pad: &Pad) {
+        let Some(k) = self.store_here() else {
+            self.rob_t = 0;
+            return;
+        };
+        if self.frame < self.shut[k] || pad.buttons & btn::SQUARE == 0 {
+            self.rob_t = 0;
+            return;
+        }
+        self.rob_t += 1;
+        if self.rob_t >= 60 {
+            self.rob_t = 0;
+            self.shut[k] = self.frame + STORE_SHUT;
+            self.cash += 300 + self.rng.range(500) as i32;
+            self.add_heat(2);
+            self.views += 1500;
+            self.announce(b"ROBBED!", rgb(80, 255, 140));
+            const POSTS: [&[u8]; 3] = [b"GOT ROBBED AGAIN. NICE SHIRT THO", b"THE 24/7 ON MY BLOCK JUST GOT HIT", b"GUY IN PINK. TOOK THE TIP JAR TOO"];
+            self.feed(b"@GAS_N_GO_GARY", POSTS[k % 3]);
+        }
     }
 
     /// The pedestrians: walking, fleeing, getting run over.
@@ -476,7 +588,7 @@ impl Game {
         }
         let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
         let kmh = if self.on_foot { 0 } else { kmh.max(1) };
-        self.audio.update(&audio::Scene { kmh, throttle, slide, siren, heat: self.heat, horn: pad.buttons & btn::L2 != 0 && !self.on_foot });
+        self.audio.update(&audio::Scene { kmh, throttle, slide, siren, heat: self.heat, horn: pad.buttons & btn::L2 != 0 && !self.on_foot, heli: self.heli_dist() });
         if self.cash > self.cash_seen {
             self.audio.chime();
         }
@@ -514,6 +626,7 @@ impl Game {
     fn fail(&mut self, big: &'static [u8], line: Line, cost: i32) {
         self.cash = (self.cash - cost).max(0);
         self.heat = 0;
+        self.heli.0 = false;
         self.hp = 100;
         self.paint();
         self.announce(big, rgb(80, 140, 255));
@@ -633,6 +746,22 @@ impl Game {
         self.marker = node(m.pickup.0);
         self.place = m.pickup.1;
         self.tod = m.hour * 256;
+        self.target = None;
+        if m.steal {
+            // a red Coaster at the kerb, waiting for its owner
+            let k = CIVS - 1;
+            let mut c = Car::empty();
+            c.kind = Kind::Parked;
+            c.active = true;
+            c.model = car::Model::Sports;
+            c.color = rgb(230, 30, 40);
+            // in the kerbside lane, clear of the corner's street lamp
+            c.x = (self.marker.0 + 96) * FX;
+            c.z = (self.marker.1 + 420) * FX;
+            self.cars[k] = c;
+            self.target = Some(k);
+            self.marker = (c.wx(), c.wz());
+        }
         self.announce(m.title, rgb(255, 190, 60));
         self.lines(&m.intro);
     }
@@ -762,6 +891,9 @@ impl Game {
             let cur = radio::station();
             radio::tune(if pressed & btn::R1 != 0 { (cur + 1) % n } else { (cur + n - 1) % n });
             self.radio_popup = 30 * 3;
+            if let Some(st) = STATIONS.get(radio::station()) {
+                self.feed(st.name, st.dj);
+            }
         }
 
         // ---- player
@@ -790,7 +922,8 @@ impl Game {
             person::walk(&mut self.me, fwd, turn, pad.buttons & btn::CROSS != 0, &self.cars);
             inp = Input { throttle: 0, brake: 0, steer: 0, handbrake: true };
         }
-        let tune = car::Tune { engine: self.up[0] as i32, tyres: self.up[1] as i32 };
+        let (me, mt) = self.player.model.tune();
+        let tune = car::Tune { engine: self.up[0] as i32 + me, tyres: self.up[1] as i32 + mt };
         let impact = car::drive(&mut self.player, &inp, tune);
         if !self.on_foot {
             if impact > 12 * FX {
@@ -848,6 +981,8 @@ impl Game {
         }
 
         self.update_peds();
+        self.update_heli();
+        self.update_store(pad);
         self.update_heat();
         if self.hp <= 0 {
             self.fail(b"WRECKED", (ROSA, b"THE CAR'S SCRAP. DOC TOWED IT", b"BACK FOR $500. WE GO AGAIN."), 500);
@@ -887,6 +1022,7 @@ impl Game {
         }
         self.sound(pad, inp.throttle > 0 && !self.on_foot, if self.on_foot { 0 } else { lateral / FX });
         self.post_t = (self.post_t - 1).max(0);
+        self.caption.1 = (self.caption.1 - 1).max(0);
         self.big_timer = (self.big_timer - 1).max(0);
         self.shake = (self.shake - 1).max(0);
     }
@@ -897,7 +1033,7 @@ impl Game {
             car::traffic_step(&mut self.cars, k, &mut self.rng, p);
             // recycle cars that are far away
             let c = &self.cars[k];
-            if math::len2(c.wx() - p.0, c.wz() - p.1) > 7000 && self.mode == Mode::Play {
+            if math::len2(c.wx() - p.0, c.wz() - p.1) > 7000 && self.mode == Mode::Play && self.target != Some(k) {
                 // respawn out of sight (not on top of the player)
                 for _ in 0..6 {
                     car::spawn_civilian(&mut self.cars[k], &mut self.rng);
@@ -910,6 +1046,9 @@ impl Game {
         }
         let level = self.heat;
         for cop in &mut self.cars[CIVS..CIVS + COPS] {
+            if cop.kind != Kind::Police {
+                continue; // a parked car left in the slot
+            }
             if level > 0 {
                 car::police_step(cop, p, level);
             } else {
@@ -926,7 +1065,7 @@ impl Game {
         let mut touching = false;
         for k in CIVS..CIVS + COPS {
             let c = &self.cars[k];
-            if !c.active {
+            if !c.active || c.kind != Kind::Police {
                 continue;
             }
             active += 1;
@@ -959,7 +1098,9 @@ impl Game {
         } else {
             self.busted_timer = 0;
         }
-        // evading: heat drops while no cop is near
+        // evading: heat drops while no cop is near (or the helicopter
+        // overhead)
+        let close = close || self.heli_dist().is_some_and(|d| d < 700);
         if self.heat > 0 {
             if close {
                 self.heat_timer = 0;
@@ -1037,9 +1178,11 @@ impl Game {
         let m = &STORY[self.story];
         let (px, pz) = self.pos();
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
+        let picked = if m.steal { !self.on_foot && self.player.model == car::Model::Sports } else { d < 200 };
         match self.job {
             Job::Pickup => {
-                if d < 200 {
+                if picked {
+                    self.target = None;
                     self.job = Job::Deliver;
                     self.marker = node(m.drop.0);
                     self.place = m.drop.1;
@@ -1162,6 +1305,15 @@ impl Game {
         for p in self.peds.iter() {
             person::draw(v, f, p);
         }
+        for (k, door) in self.stores.iter().enumerate() {
+            if let Some((x, z)) = *door {
+                draw_store(v, f, x, z, self.frame >= self.shut[k]);
+            }
+        }
+        if self.heli.0 {
+            let (px, pz) = self.pos();
+            draw_heli(v, f, self.heli.1 / FX, self.heli.2 / FX, self.frame, (px, pz), self.heli_dist().is_some_and(|d| d < 500));
+        }
         if self.on_foot && self.mode != Mode::Title {
             person::draw(v, f, &self.me);
         }
@@ -1250,9 +1402,21 @@ impl Game {
             let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
             let n = fmt_num(&mut buf, b"", kmh as u32, 1, b" KM/H");
             f.text(10, 222, &buf[..n], rgb(255, 255, 255));
+        } else if let Some(k) = self.store_here() {
+            let open = self.frame >= self.shut[k];
+            let s: &[u8] = if !open { b"24/7: CLOSED (ROBBED)" } else if self.rob_t > 0 { b"EMPTYING THE TILL..." } else { b"HOLD SQUARE  ROB THE 24/7" };
+            f.text(160 - 4 * s.len() as i32, 150, s, if open { rgb(120, 255, 160) } else { rgb(170, 170, 180) });
+            if self.rob_t > 0 {
+                f.rect(0, 110, 162, self.rob_t * 100 / 60, 4, rgb(120, 255, 160));
+                f.rect(0, 109, 161, 102, 6, rgb(20, 30, 20));
+            }
         } else if let Ok(which) = self.car_near() {
             let s: &[u8] = if which.is_none() { b"TRIANGLE  GET IN" } else { b"TRIANGLE  STEAL IT" };
             f.text(160 - 4 * s.len() as i32, 150, s, rgb(255, 255, 255));
+        }
+        if self.caption.1 > 0 && self.mode != Mode::Garage {
+            let n = self.caption.0;
+            f.text(160 - 4 * n.len() as i32, 64, n, rgb(255, 230, 160));
         }
         // the social feed: what the city is posting about you
         if self.post_t > 0 && self.mode != Mode::Garage {
@@ -1309,8 +1473,6 @@ impl Game {
                 let (song, artist) = radio::now_playing(st);
                 f.text(160 - 4 * song.len() as i32, 90, song, rgb(255, 255, 255));
                 f.text(160 - 4 * artist.len() as i32, 101, artist, rgb(170, 200, 255));
-                let dj = STATIONS[st].dj;
-                f.text(160 - 4 * dj.len() as i32, 114, dj, rgb(120, 120, 150));
             } else {
                 f.text(160 - 4 * 9, 78, b"RADIO OFF", rgb(200, 200, 210));
             }
@@ -1396,7 +1558,13 @@ impl Game {
             let col = if self.job == Job::Pickup { rgb(255, 210, 40) } else { rgb(60, 255, 110) };
             f.rect(0, x - 2, y - 2, 4, 4, col);
         }
-        // Doc's garage
+        // the stores (green), Doc's garage (cyan)
+        for (k, door) in self.stores.iter().enumerate() {
+            if let (Some((x, z)), true) = (*door, self.frame >= self.shut[k]) {
+                let (sx, sy) = to(x, z);
+                f.rect(0, sx - 1, sy - 1, 3, 3, rgb(90, 255, 140));
+            }
+        }
         let (gx, gy) = to(node(GARAGE).0, node(GARAGE).1);
         f.rect(0, gx - 2, gy - 2, 5, 5, rgb(80, 220, 255));
         // police
@@ -1514,6 +1682,70 @@ impl Game {
         }
         f.rect_st(0, 20, 92, 280, 86, rgb(20, 10, 30), ST_HALF);
         f.hud_state();
+    }
+}
+
+/// A store's sign over its door: lit green when open.
+fn draw_store(v: &View, f: &mut Frame, x: i32, z: i32, open: bool) {
+    if !v.visible([x, -90, z], 60) {
+        return;
+    }
+    let tc = v.to_cam([x, 0, z]);
+    if tc[2] > 3000 {
+        return;
+    }
+    let c = if open { rgb(70, 255, 150) } else { rgb(60, 70, 64) };
+    let parts = [
+        car::BoxPart { min: [-34, -112, -3], max: [34, -88, 3], side: c, top: c, lod: true },
+        car::BoxPart { min: [-30, -86, -2], max: [-26, -60, 2], side: rgb(60, 60, 60), top: rgb(60, 60, 60), lod: false },
+        car::BoxPart { min: [26, -86, -2], max: [30, -60, 2], side: rgb(60, 60, 60), top: rgb(60, 60, 60), lod: false },
+    ];
+    car::draw_boxes(v, f, tc, 0, &parts, tc[2] > 1500);
+}
+
+/// The police helicopter: body, tail, skids and a spinning rotor, with its
+/// spotlight on the ground (bright when it has found Milo).
+fn draw_heli(v: &View, f: &mut Frame, x: i32, z: i32, t: u32, target: (i32, i32), found: bool) {
+    const ALT: i32 = 380;
+    let yaw = math::atan2(target.0 - x, target.1 - z);
+    if v.visible([x, -ALT, z], 220) {
+        let tc = v.to_cam([x, 0, z]);
+        let (navy, white, glass, metal) = (rgb(30, 40, 90), rgb(235, 235, 240), rgb(40, 60, 90), rgb(70, 70, 76));
+        let bp = |min: [i32; 3], max: [i32; 3], c: u32| car::BoxPart { min, max, side: c, top: c, lod: true };
+        let body = [
+            bp([-26, -ALT - 40, -50], [26, -ALT, 40], navy),
+            bp([-26, -ALT - 16, -50], [26, -ALT - 8, 40], white),
+            bp([-22, -ALT - 36, 40], [22, -ALT - 6, 66], glass),
+            bp([-5, -ALT - 30, -150], [5, -ALT - 20, -50], navy),
+            bp([-2, -ALT - 56, -160], [2, -ALT - 22, -140], white),
+            bp([-30, -ALT + 10, -40], [-26, -ALT + 14, 44], metal),
+            bp([26, -ALT + 10, -40], [30, -ALT + 14, 44], metal),
+        ];
+        car::draw_boxes(v, f, tc, yaw, &body, false);
+        let blade = [bp([-120, -ALT - 48, -5], [120, -ALT - 45, 5], metal)];
+        let spin = (t as i32 * 700) & 4095;
+        car::draw_boxes(v, f, tc, spin, &blade, false);
+        car::draw_boxes(v, f, tc, spin + 1024, &blade, false);
+    }
+    // the spotlight on the ground, where the helicopter is looking
+    let (sx, sz) = ((x + target.0) / 2 + (target.0 - x) / 3, (z + target.1) / 2 + (target.1 - z) / 3);
+    let tc = v.to_cam([sx, 0, sz]);
+    gte::set_trans(tc);
+    let r = 110;
+    let mut ring = [V3::default(); 9];
+    ring[0] = V3::new(0, -2, 0);
+    for k in 0..8 {
+        let a = k as i32 * 512;
+        ring[k + 1] = V3::new((math::sin(a) * r) >> 12, -2, (math::cos(a) * r) >> 12);
+    }
+    let mut rs = [SV::default(); 9];
+    gte::project(&ring, &mut rs);
+    let glow = scale_rgb(if found { rgb(150, 150, 120) } else { rgb(80, 80, 70) }, 80 + v.night * 3 / 4);
+    for k in 0..8 {
+        let (a, b) = (&rs[k + 1], &rs[(k + 1) % 8 + 1]);
+        if rs[0].ok && a.ok && b.ok {
+            f.gtri(gfx::OT_DECAL, [rs[0].xy, a.xy, b.xy], [glow, scale_rgb(glow, 90), scale_rgb(glow, 90)], Some(ST_ADD));
+        }
     }
 }
 

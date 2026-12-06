@@ -11,6 +11,7 @@ const V_SIREN: usize = 18;
 const V_HORN: usize = 19;
 const V_CRASH: usize = 20;
 const V_CHIME: usize = 21;
+const V_HELI: usize = 22;
 
 /// Instant attack, held at full level: the loops sound until keyed off,
 /// the one-shots decay by themselves.
@@ -27,6 +28,8 @@ pub struct Scene {
     pub siren: Option<(i32, i32)>,
     pub heat: i32,
     pub horn: bool,
+    /// The police helicopter's distance, if it's up.
+    pub heli: Option<i32>,
 }
 
 pub struct Audio {
@@ -40,7 +43,7 @@ impl Audio {
     }
 
     fn start(&mut self) {
-        for (v, inst) in [(V_ENGINE, I_ENGINE), (V_SKID, I_SKID), (V_SIREN, I_SIREN), (V_HORN, I_HORN)] {
+        for (v, inst) in [(V_ENGINE, I_ENGINE), (V_SKID, I_SKID), (V_SIREN, I_SIREN), (V_HORN, I_HORN), (V_HELI, I_ENGINE)] {
             spu::play_env(v, inst, 0x1000, 0, 0, HELD.0, HELD.1);
         }
         self.started = true;
@@ -83,6 +86,12 @@ impl Audio {
             }
             _ => spu::set(V_SIREN, 0x0B00, 0, 0),
         }
+        // the helicopter: a low rotor thud, pulsing
+        let heli = match s.heli {
+            Some(d) if d < 4000 => (0x2800 * (4000 - d) / 4000) as u16 >> if self.t % 3 == 0 { 0 } else { 2 },
+            _ => 0,
+        };
+        spu::set(V_HELI, 0x0130, heli, heli);
         let horn = if s.horn { 0x2000 } else { 0 };
         spu::set(V_HORN, 0x0C00, horn, horn);
     }
@@ -92,7 +101,7 @@ impl Audio {
         if !self.started {
             self.start();
         }
-        for v in [V_ENGINE, V_SKID, V_SIREN, V_HORN] {
+        for v in [V_ENGINE, V_SKID, V_SIREN, V_HORN, V_HELI] {
             spu::set(v, 0x1000, 0, 0);
         }
     }

@@ -38,11 +38,42 @@ pub struct Car {
     pub stuck: i32,
     /// Police livery and lights (also on a stolen police car).
     pub cop_look: bool,
+    pub model: Model,
+}
+
+/// Body styles, each with its own handling.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Model {
+    Sedan,
+    /// Low and fast: the "Coaster".
+    Sports,
+    /// Tall, slower, with an open bed.
+    Pickup,
+    Taxi,
+}
+
+impl Model {
+    /// Extra engine and tyre levels this body gives (on top of Doc's).
+    pub fn tune(self) -> (i32, i32) {
+        match self {
+            Model::Sports => (2, 1),
+            Model::Pickup => (-1, -1),
+            _ => (0, 0),
+        }
+    }
+    pub fn name(self) -> &'static [u8] {
+        match self {
+            Model::Sedan => b"SEDAN",
+            Model::Sports => b"COASTER GT",
+            Model::Pickup => b"PICKUP",
+            Model::Taxi => b"TAXI",
+        }
+    }
 }
 
 impl Car {
     pub const fn empty() -> Car {
-        Car { kind: Kind::Civilian, x: 0, z: 0, vx: 0, vz: 0, yaw: 0, draw_yaw: 0, color: 0, active: false, dir: 0, node: (0, 0), next_dir: 0, speed: 0, wait: 0, came: (0, 0), stuck: 0, cop_look: false }
+        Car { kind: Kind::Civilian, x: 0, z: 0, vx: 0, vz: 0, yaw: 0, draw_yaw: 0, color: 0, active: false, dir: 0, node: (0, 0), next_dir: 0, speed: 0, wait: 0, came: (0, 0), stuck: 0, cop_look: false, model: Model::Sedan }
     }
     pub fn wx(&self) -> i32 {
         self.x / FX
@@ -85,11 +116,11 @@ pub fn drive(c: &mut Car, inp: &Input, tune: Tune) -> i32 {
     let mut vf = (c.vx * s + c.vz * co) >> 12;
     let mut vs = (c.vx * co - c.vz * s) >> 12;
     // each engine level: more top speed and pull
-    let max = (46 + 4 * tune.engine) * FX;
+    let max = (46 + 4 * tune.engine.clamp(-1, 5)) * FX;
     const MAX: i32 = 46 * FX;
     const REV: i32 = -14 * FX;
     if inp.throttle > 0 {
-        let acc = ((FX * 7 / 8) * (max - vf).max(0) / MAX + FX / 8) * (8 + tune.engine) / 8;
+        let acc = ((FX * 7 / 8) * (max - vf).max(0) / MAX + FX / 8) * (8 + tune.engine.clamp(-1, 5)) / 8;
         vf += (acc * inp.throttle) >> 8;
     }
     if inp.brake > 0 {
@@ -108,7 +139,8 @@ pub fn drive(c: &mut Car, inp: &Input, tune: Tune) -> i32 {
     vf = vf.clamp(REV, max);
     // steering: stronger at low-medium speed, reversed when reversing
     let sp = vf.abs();
-    let grip_turn = (sp * 40 / (10 * FX)).min(40) - (sp / (FX * 3)).min(12 - 2 * tune.tyres);
+    let tyres = tune.tyres.clamp(-1, 4);
+    let grip_turn = (sp * 40 / (10 * FX)).min(40) - (sp / (FX * 3)).min(12 - 2 * tyres);
     let mut turn = (inp.steer * grip_turn.max(0)) >> 8;
     if inp.handbrake {
         turn = turn * 3 / 2;
@@ -119,7 +151,7 @@ pub fn drive(c: &mut Car, inp: &Input, tune: Tune) -> i32 {
     c.yaw = (c.yaw + turn) & 4095;
     // lateral grip: handbrake lets the car slide
     // tyres: less sideways slip (the handbrake still lets go)
-    let grip = if inp.handbrake { 250 } else { 190 - 14 * tune.tyres };
+    let grip = if inp.handbrake { 250 } else { 190 - 14 * tyres };
     vs = (vs * grip) >> 8;
     let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
     c.vx = (vf * s + vs * co) >> 12;
@@ -161,6 +193,14 @@ fn integrate(c: &mut Car, r: i32) -> i32 {
     let scrape = 248 - (-vn * 64 / (46 * FX)).min(64);
     c.vx = (c.vx * scrape) >> 8;
     c.vz = (c.vz * scrape) >> 8;
+    // the wall turns the car along it (driving forwards), so it glances
+    // off and carries on instead of grinding into it
+    let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
+    let fwd = (c.vx * s + c.vz * co) >> 12;
+    if fwd > 2 * FX {
+        let along = math::atan2(c.vx, c.vz);
+        c.yaw = (c.yaw + math::angle_diff(along, c.yaw) / 3) & 4095;
+    }
     -vn
 }
 
@@ -182,6 +222,17 @@ pub fn spawn_civilian(c: &mut Car, rng: &mut Rng) {
     c.draw_yaw = 0;
     c.speed = (14 + rng.range(10) as i32) * FX;
     c.color = [rgb(220, 40, 40), rgb(250, 210, 40), rgb(40, 110, 220), rgb(240, 240, 240), rgb(40, 180, 120), rgb(250, 120, 30), rgb(30, 30, 40), rgb(200, 60, 200)][rng.range(8) as usize];
+    c.model = match rng.range(20) {
+        0..=9 => Model::Sedan,
+        10..=12 => Model::Sports,
+        13..=16 => Model::Pickup,
+        _ => Model::Taxi,
+    };
+    match c.model {
+        Model::Taxi => c.color = rgb(250, 200, 30),
+        Model::Sports => c.speed += 4 * FX,
+        _ => {}
+    }
     c.next_dir = choose_dir(c.node, c.dir, rng);
 }
 
@@ -419,6 +470,7 @@ pub fn bump(a: &mut Car, b: &mut Car) -> i32 {
 
 // ---------------------------------------------------------------- drawing
 
+#[derive(Clone, Copy)]
 pub struct BoxPart {
     pub min: [i32; 3],
     pub max: [i32; 3],
@@ -427,33 +479,89 @@ pub struct BoxPart {
     pub lod: bool, // drawn at distance too
 }
 
-fn parts(c: &Car, t: u32) -> ([BoxPart; 11], usize) {
+fn parts(c: &Car, t: u32) -> ([BoxPart; 12], usize) {
     let body = c.color;
     let glass = rgb(30, 44, 70);
     let tyre = rgb(24, 24, 26);
     let dark = scale_rgb(body, 150);
     let roof = if c.cop_look { rgb(20, 20, 30) } else { body };
     let lower = if c.cop_look { rgb(20, 20, 30) } else { dark };
+    let head = rgb(255, 250, 210);
+    let tail = rgb(200, 20, 20);
     let p = |min: [i32; 3], max: [i32; 3], side: u32, top: u32, lod: bool| BoxPart { min, max, side, top, lod };
-    let mut v = [
-        p([-42, -30, -88], [42, -12, 88], lower, body, true),
-        p([-42, -44, -88], [42, -30, 88], body, body, true),
-        p([-35, -72, -42], [35, -44, 30], glass, roof, true),
-        p([-46, -24, 48], [-34, 0, 74], tyre, tyre, false),
-        p([34, -24, 48], [46, 0, 74], tyre, tyre, false),
-        p([-46, -24, -74], [-34, 0, -48], tyre, tyre, false),
-        p([34, -24, -74], [46, 0, -48], tyre, tyre, false),
-        p([-38, -40, 88], [-20, -32, 91], rgb(255, 250, 210), rgb(255, 250, 210), false),
-        p([20, -40, 88], [38, -32, 91], rgb(255, 250, 210), rgb(255, 250, 210), false),
-        p([-40, -40, -91], [40, -34, -88], rgb(200, 20, 20), rgb(200, 20, 20), false),
-        p([0; 3], [0; 3], 0, 0, false),
-    ];
-    let mut n = 10;
+    let none = || p([0; 3], [0; 3], 0, 0, false);
+    // wheels at the corners: (half track, front, rear, radius)
+    let wheels = |w: i32, f: i32, r: i32, h: i32| {
+        [
+            p([-w - 4, -h, f - 13], [-w + 8, 0, f + 13], tyre, tyre, false),
+            p([w - 8, -h, f - 13], [w + 4, 0, f + 13], tyre, tyre, false),
+            p([-w - 4, -h, r - 13], [-w + 8, 0, r + 13], tyre, tyre, false),
+            p([w - 8, -h, r - 13], [w + 4, 0, r + 13], tyre, tyre, false),
+        ]
+    };
+    let (mut v, mut n) = match c.model {
+        Model::Sports => {
+            let w = wheels(44, 58, -60, 22);
+            (
+                [
+                    p([-46, -24, -90], [46, -10, 90], lower, body, true),
+                    p([-46, -34, -90], [46, -24, 90], body, body, true),
+                    p([-34, -54, -40], [34, -34, 18], glass, roof, true),
+                    w[0], w[1], w[2], w[3],
+                    p([-40, -30, 90], [-22, -24, 93], head, head, false),
+                    p([22, -30, 90], [40, -24, 93], head, head, false),
+                    p([-44, -30, -93], [44, -26, -90], tail, tail, false),
+                    p([-44, -50, -92], [44, -46, -78], dark, dark, false), // spoiler
+                    none(),
+                ],
+                11,
+            )
+        }
+        Model::Pickup => {
+            let w = wheels(44, 54, -62, 28);
+            (
+                [
+                    p([-44, -34, -92], [44, -14, 92], lower, body, true),
+                    p([-44, -50, 10], [44, -34, 92], body, body, true),
+                    p([-38, -84, 4], [38, -50, 54], glass, roof, true),
+                    w[0], w[1], w[2], w[3],
+                    p([-38, -44, 92], [-20, -36, 95], head, head, false),
+                    p([20, -44, 92], [38, -36, 95], head, head, false),
+                    p([-44, -50, -92], [-38, -34, 10], body, body, true), // bed sides
+                    p([38, -50, -92], [44, -34, 10], body, body, true),
+                    p([-38, -50, -95], [38, -34, -92], tail, dark, false),
+                ],
+                12,
+            )
+        }
+        _ => {
+            let w = wheels(40, 61, -61, 24);
+            (
+                [
+                    p([-42, -30, -88], [42, -12, 88], lower, body, true),
+                    p([-42, -44, -88], [42, -30, 88], body, body, true),
+                    p([-35, -72, -42], [35, -44, 30], glass, roof, true),
+                    w[0], w[1], w[2], w[3],
+                    p([-38, -40, 88], [-20, -32, 91], head, head, false),
+                    p([20, -40, 88], [38, -32, 91], head, head, false),
+                    p([-40, -40, -91], [40, -34, -88], tail, tail, false),
+                    none(),
+                    none(),
+                ],
+                10,
+            )
+        }
+    };
+    if c.model == Model::Taxi {
+        // the roof sign
+        v[n] = p([-14, -82, -10], [14, -72, 4], rgb(255, 250, 220), rgb(30, 30, 30), true);
+        n += 1;
+    }
     if c.cop_look {
         let flash = (t / 4) & 1 == 0;
         let (r, b) = (rgb(255, 30, 30), rgb(30, 60, 255));
-        v[10] = p([-30, -80, -8], [30, -72, 8], if flash { r } else { b }, if flash { b } else { r }, true);
-        n = 11;
+        v[n] = p([-30, -80, -8], [30, -72, 8], if flash { r } else { b }, if flash { b } else { r }, true);
+        n += 1;
     }
     (v, n)
 }
