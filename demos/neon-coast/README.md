@@ -14,8 +14,17 @@ on its phones:
    before the six o'clock news.
 5. **Square**: pay Gus at his marina, and get out over the causeway.
 
-Then keep driving: Rosa's cousin has deliveries. Drifts and chases get
-you **views**.
+Then keep driving: Rosa's cousin has deliveries.
+
+- **Damage**: crashes and rams wear the car down (the paint goes from pink
+  to scrap grey); wreck it and the mission starts again.
+- **Doc's Garage** (the cyan G on the map): stop in it for a repair and
+  respray (which also loses the police) and three levels each of engine,
+  tyres and armour. The police don't get faster.
+- **Views**: the city films your drifts and chases; at 10K, 100K, 1M and
+  10M views a sponsor pays.
+- **Memory card**: progress, cash and the car save after each mission
+  and purchase; the title offers CONTINUE.
 
 All code, art (procedural textures, pixel font, models) and writing are
 original. It runs bare metal: no BIOS calls, no SDK.
@@ -43,6 +52,7 @@ original. It runs bare metal: no BIOS calls, no SDK.
 | □ / Down / L2 | brake, reverse |
 | Left / Right, left stick | steer |
 | ○ | handbrake (drift) |
+| ▲ / ▼, ✕ | garage menu: choose, buy (△ leaves) |
 | △ | change camera |
 | Select (hold) | fast-forward the time of day |
 | Start | start, pause |

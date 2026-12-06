@@ -7,7 +7,8 @@ use crate::car::{self, Car, Input, Kind, FX};
 use crate::gfx::{self, Frame, ST_ADD, ST_HALF};
 use crate::gte::{self, SV, V3};
 use psx_rt::hw::{btn, Pad};
-use crate::math::{self, rgb, scale_rgb, Rng};
+use crate::math::{self, lerp_rgb, rgb, scale_rgb, Rng};
+use crate::save;
 use crate::sky;
 use crate::world::{self, View, CELL, LAND_MAX, LAND_MIN, N};
 
@@ -21,6 +22,8 @@ enum Mode {
     Paused,
     /// The story's last card, over the city; then free driving.
     Ending,
+    /// Doc's garage: repairs and upgrades (the game waits).
+    Garage,
 }
 
 type Line = (u32, &'static [u8], &'static [u8]);
@@ -39,6 +42,10 @@ struct Mission {
     clean: bool,
     done: [Line; 2],
     pay: i32,
+    /// The hour it starts (the story keeps its own clock).
+    hour: i32,
+    /// Views the mission brings (the city films the chase).
+    views: u32,
 }
 
 /// Places on the map: intersection (i, j) packed as i * 16 + j.
@@ -62,6 +69,8 @@ const STORY: [Mission; 5] = [
         clean: false,
         done: [(ROSA, b"WE OWE GATOR GUS TWENTY", b"GRAND. HE WANTS IT BY FRIDAY."), (ROSA, b"ONE LAST JOB, MILO.", b"THEN WE'RE GONE. FOR GOOD.")],
         pay: 0,
+        hour: 6,
+        views: 0,
     },
     Mission {
         title: b"2. TOOLS",
@@ -78,6 +87,8 @@ const STORY: [Mission; 5] = [
         clean: false,
         done: [(ROSA, b"CORAL BANK. THE VAULT'S ON A", b"TIMER AT SUNSET. WE'LL BE THERE."), (MILO, b"ROMANTIC.", b"")],
         pay: 0,
+        hour: 13,
+        views: 0,
     },
     Mission {
         title: b"3. THE SCORE",
@@ -94,6 +105,8 @@ const STORY: [Mission; 5] = [
         clean: true,
         done: [(ROSA, b"WE DID IT. WE ACTUALLY", b"DID IT."), (MILO, b"I THINK I LEFT MY SUNGLASSES", b"IN THE VAULT.")],
         pay: 18000,
+        hour: 18,
+        views: 2_000_000,
     },
     Mission {
         title: b"4. GONE VIRAL",
@@ -110,6 +123,8 @@ const STORY: [Mission; 5] = [
         clean: false,
         done: [(ROSA, b"THE TAPE'S IN THE BAY.", b"NOW WE PAY GUS."), (MILO, b"AND THEN?", b"")],
         pay: 2000,
+        hour: 17,
+        views: 0,
     },
     Mission {
         title: b"5. SQUARE",
@@ -126,8 +141,17 @@ const STORY: [Mission; 5] = [
         clean: true,
         done: [(MILO, b"", b""), (MILO, b"", b"")],
         pay: 0,
+        hour: 21,
+        views: 1_000_000,
     },
 ];
+
+/// Doc's garage (the one from mission 2): repairs and upgrades.
+const GARAGE: i32 = at(9, 1);
+const REPAIR: i32 = 500;
+const UPGRADES: [(&[u8], [i32; 3]); 3] = [(b"ENGINE", [1500, 3000, 6000]), (b"TYRES", [1000, 2000, 4000]), (b"ARMOUR", [1000, 2500, 5000])];
+/// Views that bring a sponsor's money: (views, dollars).
+const DEALS: [(u32, i32); 4] = [(10_000, 500), (100_000, 2000), (1_000_000, 5000), (10_000_000, 10_000)];
 
 const ENDING: [&[u8]; 6] = [
     b"THEY CROSSED THE CAUSEWAY WITH",
@@ -182,6 +206,15 @@ pub struct Game {
     views: u32,
     end_t: i32,
     won: bool,
+    /// Car condition 0-100, upgrades (engine, tyres, armour), garage menu.
+    hp: i32,
+    up: [u8; 3],
+    sel: usize,
+    garage_armed: bool,
+    deals: u8,
+    /// None: no memory card. The saved game, if any, for the title.
+    card: Option<Option<save::Save>>,
+    title_sel: usize,
     big: Option<(&'static [u8], u32)>,
     big_timer: i32,
     pub perf_polys: u32,
@@ -230,6 +263,13 @@ impl Game {
             views: 0,
             end_t: 0,
             won: false,
+            hp: 100,
+            up: [0; 3],
+            sel: 0,
+            garage_armed: true,
+            deals: 0,
+            card: save::load(),
+            title_sel: 0,
             big: None,
             big_timer: 0,
             perf_polys: 0,
@@ -261,7 +301,8 @@ impl Game {
     fn say(&mut self, who: u32, a: &'static [u8], b: &'static [u8]) {
         self.msg = [a, b];
         self.msg_who = who;
-        self.msg_timer = 30 * 5;
+        // long enough to read: 2 s and a bit per letter, at most 5 s
+        self.msg_timer = (60 + 2 * (a.len() + b.len()) as i32).min(150);
     }
 
     /// Say `l` after what's being said (blank lines are skipped).
@@ -278,6 +319,133 @@ impl Game {
         }
     }
 
+    /// A crash of `impact` (car speed units) dents the car; armour helps.
+    fn damage(&mut self, impact: i32) {
+        let hard = impact / FX - 10;
+        if hard > 0 {
+            self.hp -= hard * (4 - self.up[2] as i32) / 5;
+            self.paint();
+        }
+    }
+
+    /// The paint goes from pink towards grey scrap with the damage.
+    fn paint(&mut self) {
+        self.player.color = lerp_rgb(rgb(70, 60, 70), rgb(255, 60, 150), self.hp.clamp(0, 100) * 256 / 100);
+    }
+
+    /// Busted or wrecked: pay up, the cops call off, and the mission (or a
+    /// new courier job) starts again.
+    fn fail(&mut self, big: &'static [u8], line: Line, cost: i32) {
+        self.cash = (self.cash - cost).max(0);
+        self.heat = 0;
+        self.hp = 100;
+        self.paint();
+        self.announce(big, rgb(80, 140, 255));
+        for cop in &mut self.cars[CIVS..CIVS + COPS] {
+            cop.active = false;
+        }
+        self.reset_player();
+        self.queued = 0;
+        if self.story < STORY.len() {
+            self.say(line.0, line.1, line.2);
+            self.next_at = self.frame + 30 * 4;
+        } else {
+            self.say(ROSA, b"THAT COST US. HERE'S", b"ANOTHER JOB.");
+            self.new_job();
+        }
+    }
+
+    fn save(&mut self, story: usize) {
+        if self.card.is_none() {
+            return;
+        }
+        let sv = save::Save { story: story as u8, cash: self.cash, up: self.up, views: self.views, deals: self.deals };
+        if save::store(&sv) {
+            self.card = Some(Some(sv));
+        }
+    }
+
+    /// Stop at Doc's to open the garage (again once you've driven off).
+    fn update_garage(&mut self) {
+        let (gx, gz) = node(GARAGE);
+        let d = math::len2((gx - self.player.wx()) / 4, (gz - self.player.wz()) / 4) * 4;
+        if d > 400 {
+            self.garage_armed = true;
+        } else if d < 180 && self.garage_armed && self.player.fwd_speed().abs() < 2 * FX && self.next_at == 0 {
+            self.garage_armed = false;
+            self.mode = Mode::Garage;
+            self.sel = 0;
+            self.player.vx = 0;
+            self.player.vz = 0;
+        }
+    }
+
+    fn garage_menu(&mut self, pressed: u16) {
+        if pressed & btn::DOWN != 0 {
+            self.sel = (self.sel + 1) % 5;
+        }
+        if pressed & btn::UP != 0 {
+            self.sel = (self.sel + 4) % 5;
+        }
+        if pressed & (btn::TRIANGLE | btn::START) != 0 || pressed & btn::CROSS != 0 && self.sel == 4 {
+            self.mode = Mode::Play;
+            return;
+        }
+        if pressed & btn::CROSS == 0 {
+            return;
+        }
+        let price = self.price(self.sel);
+        match price {
+            Some(p) if p <= self.cash => {
+                self.cash -= p;
+                if self.sel == 0 {
+                    self.hp = 100;
+                    self.paint();
+                    let lost = self.heat > 0;
+                    self.heat = 0;
+                    for cop in &mut self.cars[CIVS..CIVS + COPS] {
+                        cop.active = false;
+                    }
+                    self.say(MILO, b"GOOD AS NEW.", if lost { b"AND THE COPS LOST US." } else { b"" });
+                } else {
+                    self.up[self.sel - 1] += 1;
+                    self.say(MILO, b"DOC SAYS SHE'LL FEEL", b"LIKE A NEW CAR.");
+                }
+                self.save(self.story + self.won as usize);
+            }
+            Some(_) => self.say(MILO, b"CAN'T AFFORD THAT YET.", b""),
+            None => {}
+        }
+    }
+
+    /// What menu line `k` costs now (None: nothing to buy).
+    fn price(&self, k: usize) -> Option<i32> {
+        match k {
+            0 => (self.hp < 100 || self.heat > 0).then_some(REPAIR),
+            1..=3 => UPGRADES[k - 1].1.get(self.up[k - 1] as usize).copied(),
+            _ => None,
+        }
+    }
+
+    /// Enough views and a sponsor calls.
+    fn update_deals(&mut self) {
+        if let Some(&(v, pay)) = DEALS.get(self.deals as usize) {
+            if self.views >= v && self.msg_timer == 0 && self.queued == 0 && self.next_at == 0 {
+                self.deals += 1;
+                self.cash += pay;
+                self.announce(b"SPONSORED!", rgb(255, 120, 200));
+                const LINES: [Line; 4] = [
+                    (ROSA, b"A TYRE SHOP WANTS YOUR DRIFTS", b"IN THEIR AD. +$500."),
+                    (ROSA, b"AN ENERGY DRINK SENT MONEY.", b"WE DON'T HAVE TO DRINK IT. +$2000"),
+                    (ROSA, b"A MILLION VIEWS! A CAR WAX", b"BRAND PAID US. +$5000."),
+                    (ROSA, b"TEN MILLION. A MOVIE STUDIO", b"WANTS THE RIGHTS. +$10000."),
+                ];
+                let (who, a, b) = LINES[self.deals as usize - 1];
+                self.say(who, a, b);
+            }
+        }
+    }
+
     /// Start story mission `self.story` (or a courier job once it's over).
     fn start_mission(&mut self) {
         self.next_at = 0;
@@ -288,6 +456,7 @@ impl Game {
         self.timer = 0;
         self.marker = node(m.pickup.0);
         self.place = m.pickup.1;
+        self.tod = m.hour * 256;
         self.announce(m.title, rgb(255, 190, 60));
         self.lines(&m.intro);
     }
@@ -339,17 +508,33 @@ impl Game {
         self.prev_buttons = pad.buttons;
         self.frame += 1;
         self.view.t = self.frame;
-        if self.mode != Mode::Paused {
+        if self.mode == Mode::Play {
             let speedup = if pad.buttons & btn::SELECT != 0 { 24 } else { 1 };
             self.tod = (self.tod + speedup) % (24 * 256);
         }
 
         match self.mode {
             Mode::Title => {
+                let saved = matches!(self.card, Some(Some(_)));
+                if saved && pressed & (btn::UP | btn::DOWN) != 0 {
+                    self.title_sel ^= 1;
+                }
                 if pressed & (btn::START | btn::CROSS) != 0 {
                     self.mode = Mode::Play;
                     self.reset_player();
-                    self.tod = 6 * 256; // dawn: the gates open at six
+                    match self.card {
+                        Some(Some(sv)) if self.title_sel == 0 => {
+                            self.story = (sv.story as usize).min(STORY.len());
+                            self.cash = sv.cash;
+                            self.up = sv.up;
+                            self.views = sv.views;
+                            self.deals = sv.deals;
+                            if self.story == STORY.len() {
+                                self.say(ROSA, b"WELCOME BACK. MY COUSIN", b"HAS DELIVERIES FOR US.");
+                            }
+                        }
+                        _ => {}
+                    }
                     self.start_mission();
                 }
                 self.update_traffic();
@@ -369,6 +554,10 @@ impl Game {
                 if pressed & btn::START != 0 {
                     self.mode = Mode::Play;
                 }
+                return;
+            }
+            Mode::Garage => {
+                self.garage_menu(pressed);
                 return;
             }
             Mode::Play => {
@@ -402,10 +591,12 @@ impl Game {
                 inp.steer = (pad.lx * 2).clamp(-256, 256);
             }
         }
-        let impact = car::drive(&mut self.player, &inp);
+        let tune = car::Tune { engine: self.up[0] as i32, tyres: self.up[1] as i32 };
+        let impact = car::drive(&mut self.player, &inp, tune);
         if impact > 12 * FX {
             self.shake = (impact / FX).min(20);
         }
+        self.damage(impact);
 
         self.update_traffic();
 
@@ -421,6 +612,7 @@ impl Game {
                 let strong = hit > 10 * FX;
                 if strong {
                     self.shake = (hit / FX).min(16);
+                    self.damage(hit);
                 }
                 if self.cars[k].kind == Kind::Civilian {
                     self.cars[k].wait = 45;
@@ -451,7 +643,13 @@ impl Game {
         }
 
         self.update_heat();
+        if self.hp <= 0 {
+            self.fail(b"WRECKED", (ROSA, b"THE CAR'S SCRAP. DOC TOWED IT", b"BACK FOR $500. WE GO AGAIN."), 500);
+            return;
+        }
         self.update_job();
+        self.update_garage();
+        self.update_deals();
 
         if self.msg_timer > 0 {
             self.msg_timer -= 1;
@@ -548,21 +746,7 @@ impl Game {
             self.busted_timer += 1;
             if self.busted_timer > 60 {
                 self.busted_timer = 0;
-                self.cash = (self.cash - 300).max(0);
-                self.heat = 0;
-                self.announce(b"BUSTED", rgb(80, 140, 255));
-                for cop in &mut self.cars[CIVS..CIVS + COPS] {
-                    cop.active = false;
-                }
-                self.reset_player();
-                self.queued = 0;
-                if self.story < STORY.len() {
-                    self.say(ROSA, b"BAIL TOOK $300. NO MORE", b"MISTAKES. WE GO AGAIN.");
-                    self.next_at = self.frame + 30 * 4;
-                } else {
-                    self.say(ROSA, b"THEY TOOK $300 IN 'FINES'.", b"I'LL GET YOU A NEW JOB.");
-                    self.new_job();
-                }
+                self.fail(b"BUSTED", (ROSA, b"BAIL TOOK $300. NO MORE", b"MISTAKES. WE GO AGAIN."), 300);
             }
         } else {
             self.busted_timer = 0;
@@ -610,6 +794,7 @@ impl Game {
                 if d < 200 {
                     let pay = if self.hot { 1000 } else { 500 } + self.timer / 30 * 10;
                     self.cash += pay;
+                    self.save(STORY.len());
                     self.announce(b"DELIVERED!", rgb(80, 255, 120));
                     self.say(ROSA, b"NICE WORK. MONEY'S IN", b"YOUR ACCOUNT. NEXT JOB SOON.");
                     self.new_job_delayed();
@@ -681,6 +866,7 @@ impl Game {
                         return;
                     }
                     self.cash += m.pay;
+                    self.views = self.views.saturating_add(m.views);
                     self.hot = false;
                     self.queued = 0;
                     self.msg_timer = 0;
@@ -694,6 +880,7 @@ impl Game {
                     } else {
                         self.won = true; // the ending, once the lines are said
                     }
+                    self.save(self.story + self.won as usize);
                 }
             }
         }
@@ -823,15 +1010,19 @@ impl Game {
             let c = if on && !flash { rgb(255, 220, 60) } else { rgb(90, 90, 100) };
             f.text(10 + k * 10, 22, b"*", c);
         }
+        // the car's condition
+        let hpc = if self.hp > 50 { rgb(110, 255, 130) } else if self.hp > 25 || (self.frame / 8) % 2 == 0 { rgb(255, 170, 40) } else { rgb(255, 50, 40) };
+        f.rect(0, 11, 34, self.hp.clamp(0, 100) / 2, 3, hpc);
+        f.rect(0, 10, 33, 52, 5, rgb(20, 20, 30));
         if cfg!(feature = "perf") {
             let n = fmt_num(&mut buf, b"P", self.perf_polys, 4, b"");
-            f.text(10, 34, &buf[..n], rgb(255, 255, 0));
+            f.text(10, 54, &buf[..n], rgb(255, 255, 0));
             let n = fmt_num(&mut buf, b"T", self.perf_vbl, 2, b"");
-            f.text(10, 46, &buf[..n], rgb(255, 255, 0));
+            f.text(10, 66, &buf[..n], rgb(255, 255, 0));
         }
         // speed
         let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
-        let n = fmt_num(&mut buf, b"", kmh as u32, 3, b" KM/H");
+        let n = fmt_num(&mut buf, b"", kmh as u32, 1, b" KM/H");
         f.text(10, 222, &buf[..n], rgb(255, 255, 255));
         // clock
         let (hh, mm) = (self.tod / 256, (self.tod % 256) * 60 / 256);
@@ -841,21 +1032,26 @@ impl Game {
         clk[2] = b':';
         clk[3] += (mm / 10) as u8;
         clk[4] += (mm % 10) as u8;
-        f.text(258, 84, &clk, rgb(255, 255, 255));
-        // job info
+        if self.mode != Mode::Garage {
+            f.text(258, 84, &clk, rgb(255, 255, 255));
+        }
+        // job info (not over the garage's menu)
+        let shop = self.mode == Mode::Garage;
         let (px, pz) = (self.player.wx(), self.player.wz());
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
         let n = fmt_num(&mut buf, b"", (d * 3 / 100) as u32, 1, b"M");
         let w = (self.place.len() + 1 + n) as i32 * 8;
-        f.text(160 - w / 2, 40, self.place, rgb(255, 220, 150));
-        f.text(160 - w / 2 + (self.place.len() as i32 + 1) * 8, 40, &buf[..n], rgb(255, 255, 255));
+        if !shop {
+            f.text(160 - w / 2, 40, self.place, rgb(255, 220, 150));
+            f.text(160 - w / 2 + (self.place.len() as i32 + 1) * 8, 40, &buf[..n], rgb(255, 255, 255));
+        }
         // views: the city films you
         if self.views > 0 {
             let (v, suf): (u32, &[u8]) = if self.views >= 1_000_000 { (self.views / 1_000_000, b"M VIEWS") } else if self.views >= 1000 { (self.views / 1000, b"K VIEWS") } else { (self.views, b" VIEWS") };
             let n = fmt_num(&mut buf, b"", v, 1, suf);
-            f.text(10, 34, &buf[..n], rgb(255, 120, 200));
+            f.text(10, 42, &buf[..n], rgb(255, 120, 200));
         }
-        if self.job == Job::Deliver && self.timer > 0 {
+        if self.job == Job::Deliver && self.timer > 0 && !shop {
             let s = (self.timer + 29) / 30;
             let mut tb = *b"TIME 0:00";
             tb[5] = b'0' + (s / 60).min(9) as u8;
@@ -864,9 +1060,9 @@ impl Game {
             let c = if s <= 10 && (self.frame / 8) % 2 == 0 { rgb(255, 60, 60) } else { rgb(255, 255, 255) };
             f.text(124, 52, &tb, c);
         }
-        if self.clean && self.heat > 0 && self.job == Job::Deliver {
+        if !shop && self.clean && self.heat > 0 && self.job == Job::Deliver {
             f.text(112, 64, b"LOSE THE COPS", rgb(255, 90, 60));
-        } else if self.hot {
+        } else if !shop && self.hot {
             f.text(138, 64, b"HOT!", rgb(255, 90, 60));
         }
         // dialogue
@@ -886,9 +1082,20 @@ impl Game {
             f.text(116, 150, b"PULL OVER!", rgb(120, 160, 255));
         }
         if self.mode == Mode::Paused {
-            f.big_text(160 - 72, 90, 24, b"PAUSED", rgb(255, 255, 255), rgb(160, 160, 220));
-            f.text(80, 124, b"START  RESUME", rgb(255, 255, 255));
-            f.text(80, 136, b"SELECT FAST-FORWARD TIME", rgb(200, 200, 200));
+            f.big_text(160 - 72, 70, 24, b"PAUSED", rgb(255, 255, 255), rgb(160, 160, 220));
+            let (title, goal): (&[u8], &[u8]) = match STORY.get(self.story) {
+                Some(m) => (m.title, if self.job == Job::Pickup { b"GET TO THE YELLOW BEAM" } else { b"GET TO THE GREEN BEAM" }),
+                None => (b"FREE RIDE", b"COURIER JOBS FOR THE COUSIN"),
+            };
+            f.text(160 - 4 * title.len() as i32, 104, title, rgb(255, 190, 60));
+            f.text(160 - 4 * goal.len() as i32, 116, goal, rgb(255, 255, 255));
+            f.text(160 - 4 * self.place.len() as i32, 128, self.place, rgb(255, 220, 150));
+            f.text(60, 150, b"STOP AT DOC'S GARAGE (G ON", rgb(200, 200, 200));
+            f.text(60, 161, b"THE MAP) FOR REPAIRS AND", rgb(200, 200, 200));
+            f.text(60, 172, b"UPGRADES. START: RESUME", rgb(200, 200, 200));
+        }
+        if self.mode == Mode::Garage {
+            self.garage_hud(f);
         }
         // panels below the text
         if self.msg_timer > 0 {
@@ -897,7 +1104,9 @@ impl Game {
         if self.mode == Mode::Paused {
             f.rect_st(0, 0, 0, 320, 240, rgb(20, 20, 40), ST_HALF);
         }
-        self.arrow(f);
+        if !shop {
+            self.arrow(f);
+        }
         self.minimap(f);
         f.hud_state();
     }
@@ -933,6 +1142,9 @@ impl Game {
             let col = if self.job == Job::Pickup { rgb(255, 210, 40) } else { rgb(60, 255, 110) };
             f.rect(0, x - 2, y - 2, 4, 4, col);
         }
+        // Doc's garage
+        let (gx, gy) = to(node(GARAGE).0, node(GARAGE).1);
+        f.rect(0, gx - 2, gy - 2, 5, 5, rgb(80, 220, 255));
         // police
         for k in CIVS..CIVS + COPS {
             let cc = &self.cars[k];
@@ -963,8 +1175,31 @@ impl Game {
         f.big_text(40, y, 24, b"NEON COAST", rgb(255, 90, 200), rgb(255, 190, 60));
         f.text(112, y + 30, b"ONE LAST JOB", rgb(120, 230, 255));
         f.text(60, y + 44, b"A STORY OF ROSA AND MILO", rgb(255, 160, 210));
-        if (self.frame / 15) % 2 == 0 {
-            f.text(116, 150, b"PRESS START", rgb(255, 255, 255));
+        match self.card {
+            Some(Some(sv)) => {
+                let items: [&[u8]; 2] = [b"CONTINUE", b"NEW GAME"];
+                for (k, it) in items.iter().enumerate() {
+                    let on = k == self.title_sel;
+                    let c = if on { rgb(255, 255, 255) } else { rgb(150, 150, 170) };
+                    f.text(124, 140 + k as i32 * 12, it, c);
+                    if on && (self.frame / 8) % 2 == 0 {
+                        f.text(110, 140 + k as i32 * 12, b">", c);
+                    }
+                }
+                let ch: &[u8] = match STORY.get(sv.story as usize) {
+                    Some(m) => m.title,
+                    None => b"FREE RIDE",
+                };
+                f.text(160 - 4 * ch.len() as i32, 168, ch, rgb(255, 190, 60));
+            }
+            card => {
+                if (self.frame / 15) % 2 == 0 {
+                    f.text(116, 150, b"PRESS START", rgb(255, 255, 255));
+                }
+                if card.is_none() {
+                    f.text(52, 166, b"NO MEMORY CARD: NO SAVING", rgb(255, 140, 120));
+                }
+            }
         }
         f.text(28, 186, b"X/UP GAS  SQUARE/DOWN BRAKE", rgb(220, 220, 220));
         f.text(28, 197, b"O HANDBRAKE  TRIANGLE CAMERA", rgb(220, 220, 220));
@@ -975,6 +1210,42 @@ impl Game {
 }
 
 impl Game {
+    fn garage_hud(&self, f: &mut Frame) {
+        let mut buf = [0u8; 24];
+        f.big_text(160 - 5 * 24 / 2, 52, 24, b"DOC'S", rgb(80, 220, 255), rgb(40, 110, 160));
+        for k in 0..5 {
+            let y = 92 + k as i32 * 14;
+            let on = k == self.sel;
+            let c = if on { rgb(255, 255, 255) } else { rgb(170, 170, 190) };
+            if on {
+                f.text(56, y, b">", rgb(80, 220, 255));
+            }
+            let (name, lvl): (&[u8], Option<u8>) = match k {
+                0 => (b"REPAIR & RESPRAY", None),
+                1..=3 => (UPGRADES[k - 1].0, Some(self.up[k - 1])),
+                _ => (b"DRIVE ON", None),
+            };
+            f.text(68, y, name, c);
+            if let Some(l) = lvl {
+                for i in 0..3 {
+                    f.text(148 + i * 9, y, b"*", if i < l as i32 { rgb(255, 220, 60) } else { rgb(80, 80, 90) });
+                }
+            }
+            match (k, self.price(k)) {
+                (4, _) => {}
+                (_, Some(p)) => {
+                    let n = fmt_num(&mut buf, b"$", p as u32, 1, b"");
+                    f.text(262 - 8 * n as i32, y, &buf[..n], if p <= self.cash { rgb(110, 255, 130) } else { rgb(255, 90, 80) });
+                }
+                (0, None) => f.text(262 - 8 * 7, y, b"NOT NOW", rgb(110, 110, 120)),
+                (_, None) => f.text(262 - 8 * 3, y, b"MAX", rgb(255, 220, 60)),
+            }
+        }
+        f.text(52, 170, b"X BUY   TRIANGLE LEAVE", rgb(200, 200, 200));
+        f.rect_st(0, 40, 44, 240, 140, rgb(10, 20, 40), ST_HALF);
+        f.rect_st(0, 40, 44, 240, 140, rgb(10, 20, 40), ST_HALF);
+    }
+
     fn ending(&self, f: &mut Frame) {
         let shown = (self.end_t / 20).min(ENDING.len() as i32 - 1) as usize;
         f.big_text(160 - 3 * 24, 40, 24, b"SQUARE", rgb(255, 190, 60), rgb(255, 90, 200));

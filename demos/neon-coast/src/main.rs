@@ -18,6 +18,7 @@ mod game;
 mod gfx;
 mod gte;
 mod math;
+mod save;
 mod sky;
 mod world;
 

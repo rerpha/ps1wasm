@@ -68,15 +68,24 @@ pub struct Input {
     pub handbrake: bool,
 }
 
+/// The player's car as tuned at the garage (levels 0-3).
+#[derive(Clone, Copy, Default)]
+pub struct Tune {
+    pub engine: i32,
+    pub tyres: i32,
+}
+
 /// Returns impact strength (0 = no crash).
-pub fn drive(c: &mut Car, inp: &Input) -> i32 {
+pub fn drive(c: &mut Car, inp: &Input, tune: Tune) -> i32 {
     let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
     let mut vf = (c.vx * s + c.vz * co) >> 12;
     let mut vs = (c.vx * co - c.vz * s) >> 12;
+    // each engine level: more top speed and pull
+    let max = (46 + 4 * tune.engine) * FX;
     const MAX: i32 = 46 * FX;
     const REV: i32 = -14 * FX;
     if inp.throttle > 0 {
-        let acc = (FX * 7 / 8) * (MAX - vf).max(0) / MAX + FX / 8;
+        let acc = ((FX * 7 / 8) * (max - vf).max(0) / MAX + FX / 8) * (8 + tune.engine) / 8;
         vf += (acc * inp.throttle) >> 8;
     }
     if inp.brake > 0 {
@@ -92,10 +101,10 @@ pub fn drive(c: &mut Car, inp: &Input) -> i32 {
     if inp.handbrake {
         vf -= vf / 24;
     }
-    vf = vf.clamp(REV, MAX);
+    vf = vf.clamp(REV, max);
     // steering: stronger at low-medium speed, reversed when reversing
     let sp = vf.abs();
-    let grip_turn = (sp * 40 / (10 * FX)).min(40) - (sp / (FX * 3)).min(12);
+    let grip_turn = (sp * 40 / (10 * FX)).min(40) - (sp / (FX * 3)).min(12 - 2 * tune.tyres);
     let mut turn = (inp.steer * grip_turn.max(0)) >> 8;
     if inp.handbrake {
         turn = turn * 3 / 2;
@@ -105,7 +114,8 @@ pub fn drive(c: &mut Car, inp: &Input) -> i32 {
     }
     c.yaw = (c.yaw + turn) & 4095;
     // lateral grip: handbrake lets the car slide
-    let grip = if inp.handbrake { 250 } else { 190 };
+    // tyres: less sideways slip (the handbrake still lets go)
+    let grip = if inp.handbrake { 250 } else { 190 - 14 * tune.tyres };
     vs = (vs * grip) >> 8;
     let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
     c.vx = (vf * s + vs * co) >> 12;
@@ -329,7 +339,7 @@ pub fn police_step(c: &mut Car, player: (i32, i32), level: i32) {
         handbrake: false,
     };
     // cap the speed so the player can escape
-    let hit = drive(c, &inp);
+    let hit = drive(c, &inp, Tune::default());
     let sp = c.fwd_speed();
     if sp > fast * FX {
         let k = fast * FX * 256 / sp;
@@ -357,7 +367,7 @@ pub fn police_step(c: &mut Car, player: (i32, i32), level: i32) {
 pub fn give_up(c: &mut Car) {
     if c.active {
         let inp = Input { throttle: 0, brake: 256, steer: 0, handbrake: false };
-        drive(c, &inp);
+        drive(c, &inp, Tune::default());
     }
 }
 
