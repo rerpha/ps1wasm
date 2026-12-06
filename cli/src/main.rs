@@ -3,7 +3,7 @@
 //!   ps1wasm-run [--bios BIOS] [--exe FILE | --cue FILE | --bin FILE (.bin/.iso/.chd/.pbp/.ecm)] [--frames N]
 //!           [--vram OUT.png] [--screen OUT.png] [--compare-vram REF.png [--region X,Y,W,H] [--diff OUT.png]]
 //!           [--pixel X,Y[;X,Y...]] [--peek ADDR:WORDS] [--trace-cd]
-//!           [--input MASK@FROM-TO[;...]] [--screen-every N --screen-prefix PATH]
+//!           [--input MASK@FROM-TO[;...]] [--screen-every N --screen-prefix PATH] [--wav OUT.wav]
 //!           [--profile OUT.txt] [--swap-at FRAME]
 //!
 //! --input holds pad-1 buttons (MASK as hex, 1 = pressed, digital-pad bit
@@ -124,6 +124,8 @@ fn run(args: &[String], p: &mut Psx, frames: u32, fill: Option<u16>, echo: bool)
     let prefix = arg(args, "--screen-prefix").unwrap_or_else(|| "frame".into());
     let mut profile: Option<std::collections::HashMap<u32, u64>> = arg(args, "--profile").map(|_| Default::default());
     let swap: Option<u64> = arg(args, "--swap-at").map(|f| f.parse().expect("--swap-at FRAME"));
+    let wav = arg(args, "--wav");
+    let mut audio: Vec<i16> = vec![];
     while p.bus.gpu.frame_count - start < frames as u64 {
         let n = p.bus.gpu.frame_count - start;
         if let Some(f) = swap {
@@ -148,6 +150,9 @@ fn run(args: &[String], p: &mut Psx, frames: u32, fill: Option<u16>, echo: bool)
         } else {
             p.run_frame();
         }
+        if wav.is_some() {
+            p.take_audio(&mut audio);
+        }
         if let Some(e) = every {
             if n > 0 && n.is_multiple_of(e) {
                 let mut buf = vec![];
@@ -159,6 +164,9 @@ fn run(args: &[String], p: &mut Psx, frames: u32, fill: Option<u16>, echo: bool)
             print!("{}", &p.tty[printed..]);
             printed = p.tty.len();
         }
+    }
+    if let Some(path) = wav {
+        write_wav(&path, &audio);
     }
     if let (Some(h), Some(path)) = (profile, arg(args, "--profile")) {
         write_profile(&path, &h);
@@ -285,4 +293,26 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+/// 44.1 kHz stereo 16-bit WAV of the SPU's output (--wav FILE).
+fn write_wav(path: &str, samples: &[i16]) {
+    let data = samples.len() as u32 * 2;
+    let mut w = Vec::with_capacity(44 + data as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&44_100u32.to_le_bytes());
+    w.extend_from_slice(&(44_100u32 * 4).to_le_bytes());
+    w.extend_from_slice(&4u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        w.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, w).unwrap();
 }

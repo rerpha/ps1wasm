@@ -183,3 +183,39 @@ fn crashing_damages_the_car() {
     let after = condition(&p);
     assert!(fresh >= 45 && after < fresh, "condition {} -> {}", fresh, after);
 }
+
+const L1: u16 = 1 << 10;
+
+fn voices_on(p: &Psx, range: std::ops::Range<usize>) -> usize {
+    p.bus.spu.voices[range].iter().filter(|v| v.phase != ps1wasm_core::spu::Phase::Off && v.vol_l.raw != 0).count()
+}
+
+#[test]
+fn the_radio_plays_and_retunes() {
+    let mut p = boot();
+    // the title plays NEON 99.1: chords, bass and drums from the timer IRQ
+    let mut most = 0;
+    for _ in 0..30 {
+        frames(&mut p, 4);
+        most = most.max(voices_on(&p, 0..16));
+    }
+    assert!(most >= 5, "{} radio voices at once", most);
+    start(&mut p, START);
+    // L1 from NEON: off (the radio's voices fall silent)
+    start(&mut p, L1);
+    frames(&mut p, 60);
+    assert_eq!(voices_on(&p, 0..16), 0, "radio off");
+    // L1 again: GATOR COUNTRY
+    start(&mut p, L1);
+    let mut most = 0;
+    for _ in 0..30 {
+        frames(&mut p, 4);
+        most = most.max(voices_on(&p, 0..16));
+    }
+    assert!(most >= 4, "{} voices on the country station", most);
+    // the engine runs while driving
+    p.set_buttons(0, CROSS);
+    frames(&mut p, 60);
+    assert_ne!(p.bus.spu.voices[16].phase, ps1wasm_core::spu::Phase::Off, "the engine sound");
+    assert!(p.bus.spu.voices[16].vol_l.raw > 0, "and it is audible");
+}

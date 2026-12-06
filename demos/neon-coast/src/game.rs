@@ -8,6 +8,8 @@ use crate::gfx::{self, Frame, ST_ADD, ST_HALF};
 use crate::gte::{self, SV, V3};
 use psx_rt::hw::{btn, Pad};
 use crate::math::{self, lerp_rgb, rgb, scale_rgb, Rng};
+use crate::audio::{self, Audio};
+use crate::radio::{self, STATIONS};
 use crate::save;
 use crate::sky;
 use crate::world::{self, View, CELL, LAND_MAX, LAND_MIN, N};
@@ -216,6 +218,11 @@ pub struct Game {
     /// None: no memory card. The saved game, if any, for the title.
     card: Option<Option<save::Save>>,
     title_sel: usize,
+    audio: Audio,
+    /// The station/song caption's time left, and the song last announced.
+    radio_popup: i32,
+    song_seen: (usize, u32),
+    cash_seen: i32,
     big: Option<(&'static [u8], u32)>,
     big_timer: i32,
     pub perf_polys: u32,
@@ -272,6 +279,10 @@ impl Game {
             deals: 0,
             card: save::load(),
             title_sel: 0,
+            audio: Audio::new(),
+            radio_popup: 0,
+            song_seen: (0, 0),
+            cash_seen: 250,
             big: None,
             big_timer: 0,
             perf_polys: 0,
@@ -319,6 +330,41 @@ impl Game {
         for &l in ls {
             self.queue(l);
         }
+    }
+
+    /// The engine, tyres, sirens, horn and the cash chime; the radio's
+    /// captions, and the music ducking under the dialogue.
+    fn sound(&mut self, pad: &Pad, throttle: bool, slide: i32) {
+        let (px, pz) = (self.player.wx(), self.player.wz());
+        let mut siren = None;
+        for c in &self.cars[CIVS..CIVS + COPS] {
+            if c.active {
+                let (dx, dz) = (c.wx() - px, c.wz() - pz);
+                let d = math::len2(dx / 4, dz / 4) * 4;
+                if siren.is_none_or(|(sd, _)| d < sd) {
+                    let side = (math::sin(math::atan2(dx, dz) - self.view.yaw) * 64) >> 12;
+                    siren = Some((d, side));
+                }
+            }
+        }
+        let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
+        self.audio.update(&audio::Scene { kmh: kmh.max(1), throttle, slide, siren, heat: self.heat, horn: pad.buttons & btn::L2 != 0 });
+        if self.cash > self.cash_seen {
+            self.audio.chime();
+        }
+        self.cash_seen = self.cash;
+        let st = radio::station();
+        if st < STATIONS.len() {
+            let id = radio::song_id(st);
+            if id != self.song_seen {
+                if self.song_seen.1 != 0 {
+                    self.radio_popup = 30 * 3;
+                }
+                self.song_seen = id;
+            }
+        }
+        self.radio_popup = (self.radio_popup - 1).max(0);
+        radio::set_volume(if self.msg_timer > 0 { 0x1200 } else { 0x2000 });
     }
 
     /// A crash of `impact` (car speed units) dents the car; armour helps.
@@ -515,6 +561,9 @@ impl Game {
             self.tod = (self.tod + speedup) % (24 * 256);
         }
 
+        if self.mode != Mode::Play {
+            self.audio.hush();
+        }
         match self.mode {
             Mode::Title => {
                 let saved = matches!(self.card, Some(Some(_)));
@@ -569,18 +618,25 @@ impl Game {
                 }
             }
         }
-        if pressed & btn::TRIANGLE != 0 {
+        if pressed & (btn::R2 | btn::TRIANGLE) != 0 {
             self.cam_mode = (self.cam_mode + 1) % 3;
+        }
+        // the radio: L1/R1 through the stations and off
+        if pressed & (btn::L1 | btn::R1) != 0 {
+            let n = STATIONS.len() + 1;
+            let cur = radio::station();
+            radio::tune(if pressed & btn::R1 != 0 { (cur + 1) % n } else { (cur + n - 1) % n });
+            self.radio_popup = 30 * 3;
         }
 
         // ---- player
         // (input stays live while "PULL OVER!" shows: you can still escape)
         let mut inp = Input { throttle: 0, brake: 0, steer: 0, handbrake: pad.buttons & btn::CIRCLE != 0 };
         {
-            if pad.buttons & (btn::CROSS | btn::R2 | btn::UP) != 0 {
+            if pad.buttons & (btn::CROSS | btn::UP) != 0 {
                 inp.throttle = 256;
             }
-            if pad.buttons & (btn::SQUARE | btn::L2 | btn::DOWN) != 0 {
+            if pad.buttons & (btn::SQUARE | btn::DOWN) != 0 {
                 inp.brake = 256;
             }
             if pad.buttons & btn::LEFT != 0 {
@@ -599,6 +655,9 @@ impl Game {
             self.shake = (impact / FX).min(20);
         }
         self.damage(impact);
+        if impact > 6 * FX {
+            self.audio.crash(impact / FX);
+        }
 
         self.update_traffic();
 
@@ -615,6 +674,7 @@ impl Game {
                 if strong {
                     self.shake = (hit / FX).min(16);
                     self.damage(hit);
+                    self.audio.crash(hit / FX);
                 }
                 if self.cars[k].kind == Kind::Civilian {
                     self.cars[k].wait = 45;
@@ -681,6 +741,7 @@ impl Game {
         if self.heat > 0 {
             self.views += 2 * self.heat as u32;
         }
+        self.sound(pad, inp.throttle > 0, lateral / FX);
         self.big_timer = (self.big_timer - 1).max(0);
         self.shake = (self.shake - 1).max(0);
     }
@@ -1076,6 +1137,21 @@ impl Game {
         } else if !shop && self.hot {
             f.text(138, 64, b"HOT!", rgb(255, 90, 60));
         }
+        // the radio caption, top middle
+        if self.radio_popup > 0 && !shop {
+            let st = radio::station();
+            if st < STATIONS.len() {
+                let name = STATIONS[st].name;
+                f.text(160 - 4 * name.len() as i32, 78, name, rgb(255, 120, 200));
+                let (song, artist) = radio::now_playing(st);
+                f.text(160 - 4 * song.len() as i32, 90, song, rgb(255, 255, 255));
+                f.text(160 - 4 * artist.len() as i32, 101, artist, rgb(170, 200, 255));
+                let dj = STATIONS[st].dj;
+                f.text(160 - 4 * dj.len() as i32, 114, dj, rgb(120, 120, 150));
+            } else {
+                f.text(160 - 4 * 9, 78, b"RADIO OFF", rgb(200, 200, 210));
+            }
+        }
         // dialogue
         if self.msg_timer > 0 {
             let (name, nc): (&[u8], u32) = if self.msg_who == ROSA { (b"ROSA:", rgb(255, 120, 200)) } else { (b"MILO:", rgb(100, 220, 255)) };
@@ -1213,7 +1289,7 @@ impl Game {
             }
         }
         f.text(28, 186, b"X/UP GAS  SQUARE/DOWN BRAKE", rgb(220, 220, 220));
-        f.text(28, 197, b"O HANDBRAKE  TRIANGLE CAMERA", rgb(220, 220, 220));
+        f.text(28, 197, b"O HANDBRAKE  L1/R1 RADIO  L2 HORN", rgb(220, 220, 220));
         f.text(28, 208, b"SELECT FAST-FORWARD TIME", rgb(220, 220, 220));
         f.rect_st(0, 20, 180, 280, 40, rgb(20, 10, 30), ST_HALF);
         f.hud_state();

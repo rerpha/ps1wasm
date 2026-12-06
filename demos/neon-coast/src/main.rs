@@ -13,12 +13,21 @@
 
 use psx_rt::hw;
 
+mod audio;
 mod car;
 mod game;
 mod gfx;
 mod gte;
 mod math;
+mod radio;
 mod save;
+mod sounds {
+    include!(concat!(env!("OUT_DIR"), "/sounds.rs"));
+}
+
+#[repr(C, align(4))]
+struct Aligned<T: ?Sized>(T);
+static SOUNDS: &Aligned<[u8; sounds::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/sounds.bin")));
 mod sky;
 mod world;
 
@@ -32,6 +41,9 @@ pub extern "C" fn rust_main() -> ! {
     gte::set_screen(160, 120, world::H);
     gfx::init_textures();
     world::generate();
+    psx_rt::spu::init(&SOUNDS.0);
+    radio::init();
+    radio::tune(0);
 
     let mut game = game::Game::new();
     let mut f = gfx::Frame::new();

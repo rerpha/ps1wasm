@@ -23,6 +23,11 @@ Then keep driving: Rosa's cousin has deliveries.
   tyres and armour. The police don't get faster.
 - **Views**: the city films your drifts and chases; at 10K, 100K, 1M and
   10M views a sponsor pays.
+- **Radio**: three stations of original music sequenced on the SPU from a
+  timer interrupt: NEON 99.1 (synthwave), CALIENTE 104 (reggaeton) and
+  GATOR COUNTRY 88.3 (swamp rock), two songs each, keeping time even when
+  you're tuned elsewhere. The engine revs through its gears, tyres squeal,
+  sirens wail and pan with where the police are.
 - **Memory card**: progress, cash and the car save after each mission
   and purchase; the title offers CONTINUE.
 
@@ -48,12 +53,14 @@ original. It runs bare metal: no BIOS calls, no SDK.
 
 | Pad | Action |
 | --- | --- |
-| ✕ / Up / R2 | accelerate |
-| □ / Down / L2 | brake, reverse |
+| ✕ / Up | accelerate |
+| □ / Down | brake, reverse |
 | Left / Right, left stick | steer |
 | ○ | handbrake (drift) |
+| L1 / R1 | radio station |
+| L2 | horn |
+| R2 / △ | change camera |
 | ▲ / ▼, ✕ | garage menu: choose, buy (△ leaves) |
-| △ | change camera |
 | Select (hold) | fast-forward the time of day |
 | Start | start, pause |
 
