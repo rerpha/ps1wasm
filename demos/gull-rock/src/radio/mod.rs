@@ -21,9 +21,6 @@ use psx_rt::hw::{self, btn};
 // ------------------------------------------------------------------ files
 
 static mut SECTOR: [u32; 512] = [0; 512];
-static mut ROOM: [u32; 320 * 240 / 2] = [0; 320 * 240 / 2];
-static mut SOUNDS: [u32; 64 * 512] = [0; 64 * 512];
-static mut SCRIPT: [u32; 8 * 512] = [0; 8 * 512];
 
 fn find(name: &[u8]) -> Option<(u32, u32)> {
     cd::find(name, unsafe { &mut *core::ptr::addr_of_mut!(SECTOR) })
@@ -698,9 +695,11 @@ pub fn run() {
     if !cd::init() {
         error_screen(b"PLEASE BOOT ME FROM MY DISC.");
     }
-    let room = unsafe { &mut *core::ptr::addr_of_mut!(ROOM) };
-    let sounds = unsafe { &mut *core::ptr::addr_of_mut!(SOUNDS) };
-    let script = unsafe { &mut *core::ptr::addr_of_mut!(SCRIPT) };
+    // the room's picture, the sounds and the script, side by side in the
+    // shared arena
+    let (room, rest) = crate::disc::arena().split_at_mut(320 * 240 / 2);
+    let (sounds, rest) = rest.split_at_mut(64 * 512);
+    let script = &mut rest[..8 * 512];
     let ok = load(b"ROOM.IMG;1", room).is_some() && load(b"SOUNDS.SPU;1", sounds).is_some() && load(b"SCRIPT.DAT;1", script).is_some();
     let xa = find(b"RADIO.XA;1");
     let parsed = parse(bytes(script));

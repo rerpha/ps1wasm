@@ -29,12 +29,13 @@ mod assets {
 }
 use assets::*;
 
-#[repr(C, align(4))]
-struct Aligned<T: ?Sized>(T);
-static DATA: &Aligned<[u8]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/dream_data.bin")));
+/// The dream's data file (DREAM.DAT), loaded when it starts.
+static mut DATA: (*const u8, usize) = (core::ptr::null(), 0);
 
 fn bytes(a: (usize, usize)) -> &'static [u8] {
-    &DATA.0[a.0..a.0 + a.1]
+    let (p, n) = unsafe { DATA };
+    let d = unsafe { core::slice::from_raw_parts(p, n) };
+    &d[a.0..a.0 + a.1]
 }
 fn words(a: (usize, usize)) -> &'static [u32] {
     let b = bytes(a);
@@ -652,6 +653,8 @@ fn display_mode(sec: u32) {
 
 /// Play the dream through once (X skips a scene); returns at the end.
 pub fn run() {
+    let d = crate::disc::load(b"DREAM.DAT;1");
+    unsafe { DATA = (d.as_ptr(), d.len()) };
     hw::init();
     upload_textures();
     gte::set_screen(160, 120, 240);

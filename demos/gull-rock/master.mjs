@@ -2,13 +2,22 @@
 // made here from scratch: seven radio stations (original music, a
 // synthesised "voice" and Morse code) encoded as one 8-channel interleaved
 // XA-ADPCM stream, SPU sound effects, the painted keeper's room and the
-// station script (the other chapters' assets are built into the program).
+// station script; the other chapters' and extras' data (built with the
+// program, in disc/); and the Keeper's Records as CD audio tracks.
 //   import { master } from './gull-rock/master.mjs'; master(exe) -> { bin, cue }
 // Run directly (node master.mjs [out.png]) to preview the background.
 
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildDisc } from '../shared/disc.mjs';
+import { records } from './records.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+/** The chapters' and extras' data, built with the program (demos/build.mjs
+ *  copies it into disc/): [name on the disc, file]. */
+const DATA = [['SEA.SPU', 'sea.spu'], ['DIVE.SPU', 'dive.spu'], ['POST.SPU', 'post.spu'], ['DREAM.DAT', 'dream.dat'], ['SHOW.DAT', 'show.dat']];
 
 // ------------------------------------------------------------------ helpers
 
@@ -715,11 +724,14 @@ export function master(exe) {
     data.set(ascii('NSIG-LOOP'));
     xa.push({ sub: [1, 0, 0x08 | (k === 7 ? 0x81 : 0), 0], data });
   }
+  const { audio, tracks } = records();
+  const data = DATA.map(([name, file]) => [name, new Uint8Array(fs.readFileSync(path.join(here, 'disc', file)))]);
   const disc = buildDisc({
     volume: 'GULL_ROCK',
     exe,
-    files: [['ROOM.IMG', to15(paint(), 320, 240)], ['SOUNDS.SPU', snd.data], ['SCRIPT.DAT', script(st)]],
+    files: [['ROOM.IMG', to15(paint(), 320, 240)], ['SOUNDS.SPU', snd.data], ['SCRIPT.DAT', script(st)], ...data, ['TRACKS.TXT', tracks]],
     streams: [{ name: 'RADIO.XA', sectors: xa }],
+    audio,
     binName: 'gull-rock.bin',
   });
   checkXa(pcm, disc.bin, disc.lba['RADIO.XA']);

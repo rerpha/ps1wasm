@@ -3,7 +3,7 @@
 //! re-generated from a seed (random walk over a pentatonic scale, chord tones
 //! on strong beats). All patterns and progressions are generated or generic.
 
-use crate::spu::{self, adsr, Bank, Note, Wave};
+use super::spu::{self, adsr, Bank, Note, Wave};
 
 // voice allocation
 pub const V_KICK: usize = 0;
@@ -26,6 +26,17 @@ pub enum Track {
     Lead,
 }
 pub const TRACKS: [Track; 5] = [Track::Drums, Track::Bass, Track::Arp, Track::Pad, Track::Lead];
+
+/// The voices a track plays on.
+pub fn voices(t: Track) -> &'static [usize] {
+    match t {
+        Track::Drums => &[V_KICK, V_HAT, V_SNARE],
+        Track::Bass => &[V_BASS],
+        Track::Arp => &[V_ARP, V_ARP + 1, V_ARP + 2, V_ARP + 3],
+        Track::Pad => &[V_PAD, V_PAD + 1, V_PAD + 2],
+        Track::Lead => &[V_LEAD, V_LEAD2],
+    }
+}
 
 /// Two generic progressions in a minor key: (root offset, minor?) per bar.
 const PROG: [[(i32, bool); 4]; 2] = [[(0, true), (-4, false), (3, false), (-2, false)], [(-4, false), (-2, false), (-5, true), (0, true)]];

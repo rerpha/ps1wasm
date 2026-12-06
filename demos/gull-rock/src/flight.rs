@@ -17,13 +17,11 @@ use psx_rt::hw::{self, btn};
 use psx_rt::ot::{self, Frame, ST_ADD, ST_SUB};
 use psx_rt::spu;
 
+#[allow(dead_code)] // the sizes: the data is on the disc now
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/post_assets.rs"));
 }
 
-#[repr(C, align(4))]
-struct Aligned<T: ?Sized>(T);
-static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/post_sounds.bin")));
 
 // ------------------------------------------------------------------ world
 // x east, z north, y down (heights are negative y); sea level y = 0.
@@ -718,7 +716,7 @@ pub fn run() {
     draw::init(640, 480);
     gte::set_screen(160, 112, 200);
     build_world();
-    spu::init(&SOUNDS.0);
+    spu::init(crate::disc::load(b"POST.SPU;1"));
     spu::reverb((1 << V_CHIME) | (1 << V_GULL), 0x2400);
     spu::play(V_ENGINE, assets::ENGINE, 0x0800, 0x1600, 10);
     spu::play(V_WIND, assets::WIND, 0x0800, 0x0600, 10);

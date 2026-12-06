@@ -16,13 +16,11 @@ use psx_rt::hw::{self, btn};
 use psx_rt::ot::{self, Frame, ST_ADD, ST_SUB};
 use psx_rt::spu;
 
+#[allow(dead_code)] // the sizes: the data is on the disc now
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/dive_assets.rs"));
 }
 
-#[repr(C, align(4))]
-struct Aligned<T: ?Sized>(T);
-static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/dive_sounds.bin")));
 
 // ------------------------------------------------------------------ world
 // Units: 10 cm. y is depth (down), so the sea floor is at 6000 = 600 m.
@@ -834,7 +832,7 @@ pub fn run() {
     draw::init(640, 480);
     gte::set_screen(160, 112, 200);
     build_world();
-    spu::init(&SOUNDS.0);
+    spu::init(crate::disc::load(b"DIVE.SPU;1"));
     spu::reverb((1 << V_PING) | (1 << V_CALL) | (1 << V_SHUTTER), 0x3000);
     spu::play(V_HUM, assets::HUM, 0x0800, 0x0800, 10);
     spu::play(V_BUBBLES, assets::BUBBLES, 0x0700, 0x0300, 10);

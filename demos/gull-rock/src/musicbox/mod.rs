@@ -7,14 +7,12 @@
 //!
 //! Bare metal: start-up and hardware access come from the psx-rt crate.
 
-#![no_std]
-#![no_main]
 
 mod music;
 mod spu;
 
 use psx_rt::draw::{self, rgb, scale};
-use music::{Seq, Track, TRACKS, VOICES};
+use music::{Seq, TRACKS, VOICES};
 use psx_rt::hw::{self, btn};
 use spu::Wave;
 
@@ -69,8 +67,8 @@ fn cos(a: i32) -> i32 {
 
 static mut SCOPE: [[u32; 128]; 2] = [[0; 128]; 2];
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// The synth, until Select+Start.
+pub fn run() {
     hw::init();
     draw::init(640, 480);
     let bank = spu::init();
@@ -80,7 +78,7 @@ pub extern "C" fn rust_main() -> ! {
 
     let mut buf = 0u32;
     let mut last = hw::lines();
-    let mut prev = 0u16;
+    let mut prev = !0u16; // the button that opened this is still down
     let mut paused = false;
     let mut noise = 0x3Cu16;
     let mut frame = 0u32;
@@ -89,6 +87,9 @@ pub extern "C" fn rust_main() -> ! {
     hw::display_on(true);
     loop {
         let pad = hw::read_pad();
+        if pad.buttons & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
+            break; // back to the lighthouse
+        }
         let pressed = pad.buttons & !prev;
         prev = pad.buttons;
         frame += 1;
@@ -98,8 +99,11 @@ pub extern "C" fn rust_main() -> ! {
         for (k, &b) in mute_buttons.iter().enumerate() {
             if pressed & b != 0 {
                 seq.mute[k] = !seq.mute[k];
-                if seq.mute[k] && TRACKS[k] == Track::Lead {
-                    seq.lead_off();
+                // muted: what's sounding stops (looped notes would ring on)
+                if seq.mute[k] {
+                    for &v in music::voices(TRACKS[k]) {
+                        spu::key_off(v);
+                    }
                 }
             }
         }
@@ -190,6 +194,10 @@ pub extern "C" fn rust_main() -> ! {
         hw::display_at(buf * 240);
         buf ^= 1;
     }
+    for v in 0..24 {
+        spu::key_off(v);
+    }
+    spu::set_reverb_depth(0);
 }
 
 fn render(buf: u32, seq: &Seq, pad: &hw::Pad, frame: u32, paused: bool, verb: u16, scope: &[[u32; 128]; 2]) {

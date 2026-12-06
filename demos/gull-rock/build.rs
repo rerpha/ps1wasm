@@ -17,6 +17,9 @@ mod post {
 mod dream {
     include!("build/keepers-dream.rs");
 }
+mod show {
+    include!("build/picture-show.rs");
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -28,4 +31,5 @@ fn main() {
     dive::build(&out);
     post::build(&out);
     dream::build(&out);
+    show::build(&out);
 }

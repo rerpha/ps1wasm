@@ -1,11 +1,10 @@
-// Spindle: masters the player's disc. Track 1 is data (the player, its
-// track list); tracks 2-5 are CD-DA: four original songs, synthesised here
-// in stereo at 44.1 kHz, each a loop of ten bars at 120 bpm (20 s).
-//   import { master } from './spindle/master.mjs'; master(exe) -> { bin, cue }
-//   node master.mjs --wav DIR    writes the songs as WAV files
+// The Keeper's Records: four original songs for Gull Rock's audio tracks
+// (CD-DA tracks 2-5, played by the Keeper's Records), synthesised here in
+// stereo at 44.1 kHz, each a loop of ten bars at 120 bpm (20 s).
+//   import { records } from './records.mjs'; records() -> { audio, tracks }
+//   node records.mjs --wav DIR    writes the songs as WAV files
 
 import fs from 'node:fs';
-import { buildDisc } from '../shared/disc.mjs';
 
 const SR = 44100;
 const BPM = 120;
@@ -210,12 +209,10 @@ function trackList() {
   return new Uint8Array([...SONGS.map(([t, a]) => `${t}|${a}\n`).join('')].map((c) => c.charCodeAt(0)));
 }
 
-export function master(exe) {
-  console.log('spindle: rendering the songs...');
-  const audio = SONGS.map(([, , f]) => f());
-  const { bin, cue, sectors } = buildDisc({ volume: 'SPINDLE', exe, files: [['TRACKS.TXT', trackList()]], audio, binName: 'spindle.bin' });
-  console.log(`spindle: ${sectors} sectors (${(bin.length / 1048576).toFixed(1)} MB), ${SONGS.length} audio tracks of ${(N / SR).toFixed(1)} s`);
-  return { bin, cue };
+/** The songs as interleaved stereo PCM, and TRACKS.TXT. */
+export function records() {
+  console.log(`gull-rock: rendering the records (${SONGS.length} songs of ${(N / SR).toFixed(1)} s)...`);
+  return { audio: SONGS.map(([, , f]) => f()), tracks: trackList() };
 }
 
 if (import.meta.url === `file://${process.argv[1]}` && process.argv[2] === '--wav') {

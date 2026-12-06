@@ -15,15 +15,25 @@
 //!
 //! The memory card keeps the furthest chapter reached, so the title can
 //! continue from it.
+//!
+//! The lighthouse's extras, from the title (Select+Start comes back):
+//! the Keeper's Records (a CD player for the disc's audio tracks), the
+//! Music Box (a synth on the SPU) and the Magic Lantern (MDEC video and
+//! 24-bit pictures). Each chapter's and extra's data is a file on the
+//! disc, loaded when it starts.
 
 #![no_std]
 #![no_main]
 
+mod disc;
 mod dive;
 mod dream;
 mod flight;
+mod lantern;
 mod memcard;
+mod musicbox;
 mod radio;
+mod records;
 mod sea;
 
 use psx_rt::draw::{self, rgb, xy};
@@ -59,7 +69,51 @@ const CHAPTERS: [(&[u8], &[u8], [&[u8]; 3]); 5] = [
     ),
 ];
 
+/// One block of silent ADPCM for the title's quiet SPU.
+static SILENCE: [u8; 64] = [0; 64];
+
+/// The extras: (name, what it shows off).
+const EXTRAS: [(&[u8], &[u8]); 3] = [
+    (b"THE KEEPER'S RECORDS", b"A CD PLAYER: THE DISC'S AUDIO"),
+    (b"THE MUSIC BOX", b"A SYNTH ON THE SOUND CHIP"),
+    (b"THE MAGIC LANTERN", b"MDEC VIDEO, 24-BIT PICTURES"),
+];
+
+/// All of VRAM to black: the programs that follow assume a fresh console.
+fn clear_vram() {
+    hw::init();
+    // (a fill is at most 511 lines high)
+    for (x, y) in [(0, 0), (512, 0), (0, 256), (512, 256)] {
+        draw::fill(x, y, 512, 256, 0);
+    }
+    hw::draw_sync();
+}
+
+fn run_extra(k: usize) {
+    clear_vram();
+    match k {
+        0 => records::run(),
+        1 => musicbox::run(),
+        _ => lantern::run(),
+    }
+}
+
+/// The disc can't be read: say so and stop.
+pub fn fatal(msg: &[u8]) -> ! {
+    hw::init();
+    draw::init(640, 480);
+    let mut frame = Frame::new(8);
+    let mut buf = 0;
+    loop {
+        frame.begin(buf);
+        frame.text_c(110, msg, rgb(255, 160, 120));
+        frame.text_c(126, b"PLEASE CHECK THE DISC.", rgb(200, 200, 210));
+        show(&mut frame, &mut buf, true);
+    }
+}
+
 fn run_chapter(k: usize) {
+    clear_vram();
     match k {
         0 => radio::run(),
         1 => sea::run(),
@@ -157,9 +211,19 @@ fn show(frame: &mut Frame, buf: &mut usize, first: bool) {
     *buf ^= 1;
 }
 
-/// The title: pick a chapter (as far as the card says you've got).
-fn title(log: Option<memcard::Log>) -> usize {
+/// What the title's menu picked.
+enum Pick {
+    Chapter(usize),
+    Extra(usize),
+}
+
+/// The title: pick a chapter (as far as the card says you've got) or an
+/// extra.
+fn title(log: Option<memcard::Log>) -> Pick {
     let reached = log.map_or(0, |l| (l.chapter as usize).min(CHAPTERS.len() - 1));
+    // the menu's lines: chapters reached, then the extras
+    let open = |i: usize| i <= reached || i >= CHAPTERS.len();
+    let lines = CHAPTERS.len() + EXTRAS.len();
     let mut sel = reached;
     let mut frame = Frame::new(8);
     let mut buf = 0;
@@ -169,41 +233,50 @@ fn title(log: Option<memcard::Log>) -> usize {
         let pad = hw::read_pad();
         let press = pad.buttons & !prev;
         prev = pad.buttons;
-        if press & btn::DOWN != 0 && sel < reached {
-            sel += 1;
+        if press & btn::DOWN != 0 {
+            sel = (sel + 1..lines).find(|&i| open(i)).unwrap_or(sel);
         }
-        if press & btn::UP != 0 && sel > 0 {
-            sel -= 1;
+        if press & btn::UP != 0 {
+            sel = (0..sel).rev().find(|&i| open(i)).unwrap_or(sel);
         }
         if press & (btn::CROSS | btn::START) != 0 && t > 20 {
-            return sel;
+            return if sel < CHAPTERS.len() { Pick::Chapter(sel) } else { Pick::Extra(sel - CHAPTERS.len()) };
         }
         frame.begin(buf);
         scene(&mut frame, t, true);
-        frame.big_text(22, 30, b"GULL ROCK", rgb(255, 224, 150), 3);
-        frame.text(24, 62, b"A NIGHT AT THE LIGHTHOUSE", rgb(150, 150, 180));
-        for (k, (name, what, _)) in CHAPTERS.iter().enumerate() {
-            let y = 160 + k as i32 * 12;
-            let open = k <= reached;
-            let c = match (open, k == sel) {
+        frame.big_text(22, 26, b"GULL ROCK", rgb(255, 224, 150), 3);
+        frame.text(24, 56, b"A NIGHT AT THE LIGHTHOUSE", rgb(150, 150, 180));
+        frame.text(14, 84, b"STORY", rgb(120, 130, 170));
+        frame.text(14, 160, b"EXTRAS", rgb(120, 130, 170));
+        for i in 0..lines {
+            let (y, name, what): (i32, &[u8], &[u8]) = if i < CHAPTERS.len() {
+                (96 + i as i32 * 12, CHAPTERS[i].0, CHAPTERS[i].1)
+            } else {
+                let e = EXTRAS[i - CHAPTERS.len()];
+                (172 + (i - CHAPTERS.len()) as i32 * 12, e.0, e.1)
+            };
+            let c = match (open(i), i == sel) {
                 (true, true) => rgb(255, 230, 160),
                 (true, false) => rgb(170, 176, 196),
                 _ => rgb(60, 64, 80),
             };
-            if k == sel {
+            if i == sel {
                 frame.text(14, y, b">", c);
+                frame.text(26, 214, what, rgb(110, 120, 150));
             }
-            frame.text(26, y, if open { name } else { b"..." }, c);
-            if k == sel {
-                frame.text(26, 226, what, rgb(110, 120, 150));
-            }
+            frame.text(26, y, if open(i) { name } else { b"..." }, c);
         }
-        let note: &[u8] = match log {
-            None => b"NO MEMORY CARD: NO SAVING",
-            Some(_) if reached > 0 => b"CONTINUE FROM THE CARD",
-            Some(_) => b"PROGRESS SAVES TO THE CARD",
+        let note: &[u8] = if sel >= CHAPTERS.len() {
+            b"SELECT+START: BACK TO THE TITLE"
+        } else {
+            match log {
+                None => b"NO MEMORY CARD: NO SAVING",
+                Some(_) if reached > 0 => b"CONTINUE FROM THE CARD",
+                Some(_) => b"PROGRESS SAVES TO THE CARD",
+            }
         };
-        frame.text(318 - 8 * note.len() as i32, 4, note, rgb(90, 96, 120));
+        frame.text(26, 226, note, rgb(90, 96, 120));
+        frame.rect(700, 8, 80, 180, 154, 0, Some(ot::ST_HALF));
         show(&mut frame, &mut buf, t == 0);
         t += 1;
     }
@@ -211,12 +284,22 @@ fn title(log: Option<memcard::Log>) -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_main() -> ! {
+    hw::init();
+    if !psx_rt::cd::init() {
+        fatal(b"GULL ROCK BOOTS FROM ITS DISC");
+    }
     loop {
         hw::init();
         draw::init(640, 480);
-        psx_rt::spu::init(&[0; 16]);
+        psx_rt::spu::init(&SILENCE);
         let mut log = memcard::load();
-        let mut k = title(log);
+        let mut k = match title(log) {
+            Pick::Extra(e) => {
+                run_extra(e);
+                continue;
+            }
+            Pick::Chapter(k) => k,
+        };
         while k < CHAPTERS.len() {
             hw::init();
             draw::init(640, 480);

@@ -6,11 +6,8 @@ runs on real hardware the same way (bare metal, no BIOS calls).
 
 | Demo | Shows off |
 | --- | --- |
-| [Spindle](spindle/README.md) | a CD player: CD-DA, the TOC, a live spectrum from the SPU capture buffers, a feedback visualiser |
-| [Gull Rock](gull-rock/README.md) | five chapters on one CD: XA streaming from disc, the mask bit for light and dark, GTE lighting under water, a 3D terrain at dawn, and a megademo epilogue (480i, MDEC 24-bit, 24 SPU voices from a timer interrupt); memory card saves |
-| [Neon Coast](neon-coast/README.md) | a five-mission crime-caper story in a 3D open city: GTE, ordering tables, textures, fog, lighting |
-| [Sound Lab](sound-lab/README.md) | the SPU, analog sticks, GPU lines and VRAM copies |
-| [Picture Show](picture-show/README.md) | the MDEC, 24-bit colour, 640x480 interlaced, video as a texture |
+| [Gull Rock](gull-rock/README.md) | five chapters and three extras on one CD: XA streaming, the mask bit for light and dark, GTE lighting under water, a 3D terrain at dawn, a megademo epilogue (480i, MDEC 24-bit, 24 SPU voices from a timer interrupt); a CD player for its audio tracks, a synth on the SPU, MDEC video; data loaded from the disc per chapter; memory card saves |
+| [Neon Coast](neon-coast/README.md) | a crime story in a 3D open city: drive any car, go on foot, rob stores, police with a helicopter, pedestrians, a radio with three stations; GTE, ordering tables, textures, fog, SPU music from a timer interrupt |
 
 The controller test lives with the emulator's test programs
 (`cli/src/testkit.rs`).
@@ -23,9 +20,9 @@ original pixel font, a GTE module, ordering tables and an SPU driver;
 
 The built EXEs are committed (`<demo>/<demo>.exe`) and copied into the web
 build, so building the emulator doesn't need this toolchain. Disc demos'
-CD images are mastered from their committed programs by `node
-demos/discs.mjs OUT_DIR` (the web build does this; nothing big is kept in
-git). To rebuild
+CD images are mastered from their committed programs (and Gull Rock's
+`disc/` data files) by `node demos/discs.mjs OUT_DIR` (the web build does
+this; the images themselves aren't kept in git). To rebuild
 (Rust nightly with `rust-src`, target `mipsel-sony-psx`):
 
 ```sh
@@ -33,5 +30,5 @@ rustup toolchain install nightly --component rust-src
 node demos/build.mjs                    # FEATURES=neon-coast/perf for a perf HUD
 ```
 
-`cargo test -p ps1wasm-cli --test neon_coast --test sound_lab --test picture_show --test gull_rock --test spindle`
+`cargo test -p ps1wasm-cli --test neon_coast --test gull_rock`
 boots them in the emulator.

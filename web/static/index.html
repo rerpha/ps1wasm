@@ -102,6 +102,9 @@
   #touch { --tc: min(52px, 10.5vw); display: none; margin-top: 12px; user-select: none; -webkit-user-select: none; touch-action: none; }
   body.touch-on #touch { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
   body.touch-on #toolbar.hidden ~ #touch { display: none; }  /* only while something runs */
+  /* while a game runs: no text selection, no iOS long-press callout */
+  body.playing { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  body.playing input, body.playing textarea { -webkit-user-select: text; user-select: text; }
   body.touch-on.playing .stage { width: min(100%, max(260px, calc((100vh - 400px) * 4 / 3))); }
   .tc { -webkit-tap-highlight-color: transparent; touch-action: none; display: grid; place-items: center;
         background: var(--panel2); border: 1px solid var(--line); color: var(--text); font-weight: 700;
@@ -283,11 +286,8 @@
         <div class="demos">
           <div class="label">Or try a demo — original homebrew made for ps1wasm, nothing else needed:</div>
           <div class="row">
-            <button class="btn" id="cd-btn" title="Spindle: a CD player with a live spectrum analyser, playing four original songs from its own audio CD">Spindle (CD player)</button>
-            <button class="btn" id="rock-btn" title="Gull Rock: a stormy night at a lighthouse in four chapters on one CD: the radio (XA streaming), the boat home (mask-bit light), a dive (GTE lighting) and the morning mail flight (3D terrain). Saves to the memory card">Gull Rock (CD)</button>
+            <button class="btn" id="rock-btn" title="Gull Rock: a stormy night at a lighthouse in five chapters on one CD: the radio (XA streaming), the boat home (mask-bit light), a dive (GTE lighting), the mail flight (3D terrain) and a megademo dream; extras: a CD player for the disc\'s audio tracks, a synth on the sound chip, MDEC video and 24-bit pictures. Saves to the memory card">Gull Rock (CD)</button>
             <button class="btn" id="city-btn" title="Neon Coast: One Last Job. Rosa and Milo owe a loan shark and pull one last job in a sunny, crooked coastal city: a five-mission story in 3D, then free driving">Neon Coast (3D)</button>
-            <button class="btn" id="synth-btn" title="Sound Lab: a music toy for the PS1 sound chip, played with the analog sticks">Sound Lab (SPU)</button>
-            <button class="btn" id="mdec-btn" title="Picture Show: procedural art and video decoded by the PS1's MDEC, in 24-bit 640x480">Picture Show (MDEC)</button>
             <button class="btn" id="demo-btn" title="Interactive controller test: every button lights up">Controller</button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 # Gull Rock
 
 One stormy night at a lighthouse and the morning after, in five short
-chapters on one CD, made as a showcase for ps1wasm. Everything (music,
+chapters on one CD (with three extras), made as a showcase for ps1wasm. Everything (music,
 voices, pictures, models, sounds) is made from scratch in code: the radio's
 content by [master.mjs](master.mjs), which also masters the disc, and the
 other chapters' sounds, pictures and video by [build.rs](build.rs). Bare metal, no BIOS calls.
@@ -28,5 +28,43 @@ continue from it.
 | IV | ◀ ▶ bank, ▲ ▼ climb and descend, ✕ / R1 throttle; fly through the rings |
 | V | ✕ next scene; △ hides the counters |
 
-`node demos/discs.mjs OUT_DIR` masters the disc (`gull-rock.bin` + `.cue`);
-`node demos/gull-rock/master.mjs [out.png]` previews the keeper's room.
+## Extras
+
+From the title, three of the keeper's things; Select+Start brings you back.
+
+| Extra | Shows off |
+| --- | --- |
+| The Keeper's Records | a CD player in the style of the classic skinnable desktop players, for the disc's four CD-DA tracks: the TOC (GetTN/GetTD), Play with autopause, GetlocP, seeking, the CD volume matrix, a live spectrum and scope read from the SPU's CD capture buffers, a framebuffer-feedback visualiser |
+| The Music Box | a synth on the SPU: sequenced drums, bass, arpeggio, pad and a lead played on the analog stick; ADSR, the noise generator, pitch modulation (vibrato), reverb, and scopes from the SPU's voice capture |
+| The Magic Lantern | the MDEC: video decoded into a texture (with CRT effects), and 640x480 pictures in 24-bit colour, interlaced, with a 15-bit comparison |
+
+| Records | Pad |
+| --- | --- |
+| ✕ / □ | play-pause / stop |
+| L1 R1, ◀ ▶, ▲ ▼ | track, seek, playlist |
+| L2 R2, right stick | volume, balance |
+| ○, △ | output (stereo, mono, swapped, hall), visualiser |
+
+| Music Box | Pad |
+| --- | --- |
+| left stick (analog) | play the lead: direction is the note, distance the volume |
+| right stick | pan, reverb |
+| ✕ ○ □ △ R1 | mute drums, bass, arpeggio, pad, lead |
+| L1, L2, R2 | lead waveform, vibrato, a new melody |
+| D-pad | tempo, key |
+
+| Lantern | Pad |
+| --- | --- |
+| ✕ | video / gallery |
+| ◀ ▶ | video speed; gallery: picture |
+| △ ○ | scanlines, screen warp |
+| □ | gallery: 24-bit / 15-bit |
+
+## Building
+
+`node demos/build.mjs` builds the program and copies the chapters' data
+(sounds, pictures, video) into `disc/`; `node demos/discs.mjs OUT_DIR`
+masters the disc (`gull-rock.bin` + `.cue`: the data track, then the four
+songs as CD audio). `node demos/gull-rock/master.mjs [out.png]` previews
+the keeper's room; `node demos/gull-rock/records.mjs --wav DIR` writes the
+songs.

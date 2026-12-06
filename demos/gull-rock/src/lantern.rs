@@ -7,8 +7,6 @@
 //!
 //! Bare metal: start-up and hardware access come from the psx-rt crate.
 
-#![no_std]
-#![no_main]
 
 use psx_rt::draw::{self, rgb};
 use psx_rt::hw::{self, btn, gp1};
@@ -19,15 +17,14 @@ pub struct Still {
     pub first: usize,
 }
 
-include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+include!(concat!(env!("OUT_DIR"), "/show_assets.rs"));
 
-#[repr(C, align(4))]
-struct Aligned<T: ?Sized>(T);
-static DATA: &Aligned<[u8]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/data.bin")));
+/// The video and pictures (SHOW.DAT), loaded when the lantern starts.
+static mut DATA: (*const u8, usize) = (core::ptr::null(), 0);
 
 fn column(i: usize) -> &'static [u32] {
     let (off, len) = COLUMNS[i];
-    let words = unsafe { core::slice::from_raw_parts(DATA.0.as_ptr() as *const u32, DATA.0.len() / 4) };
+    let words = unsafe { core::slice::from_raw_parts(DATA.0 as *const u32, DATA.1 / 4) };
     &words[off as usize..(off + len) as usize]
 }
 
@@ -108,8 +105,10 @@ fn ms_tenths(lines: u32) -> u32 {
     lines * 10_000 / (263 * 5929 / 100)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// The lantern show, until Select+Start.
+pub fn run() {
+    let d = crate::disc::load(b"SHOW.DAT;1");
+    unsafe { DATA = (d.as_ptr(), d.len()) };
     hw::init();
     draw::init(960, 480);
     mdec::init(&QUANT, &SCALE);
@@ -125,12 +124,15 @@ pub extern "C" fn rust_main() -> ! {
     let mut warp = true;
     let mut paused = false;
     let mut buf = 0u32;
-    let mut prev = 0u16;
+    let mut prev = !0u16; // the button that opened this is still down
     mode_cinema();
     hw::vsync();
     hw::display_on(true);
     loop {
         let pad = hw::read_pad();
+        if pad.buttons & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
+            break; // back to the lighthouse
+        }
         let pressed = pad.buttons & !prev;
         prev = pad.buttons;
         tick += 1;

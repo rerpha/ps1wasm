@@ -1,13 +1,13 @@
-//! Host-side asset build: renders original procedural pictures and a short
-//! looping animation, then encodes them as MDEC bitstreams (YCbCr 4:2:0,
-//! 8x8 DCT, zigzag quantisation, run-length codes) column by column, so the
-//! PlayStation can decode one 16-pixel strip at a time and upload it.
-//! Writes data.bin and assets.rs into OUT_DIR.
+// Host-side asset build: renders original procedural pictures and a short
+// looping animation, then encodes them as MDEC bitstreams (YCbCr 4:2:0,
+// 8x8 DCT, zigzag quantisation, run-length codes) column by column, so the
+// PlayStation can decode one 16-pixel strip at a time and upload it.
+// Writes show_data.bin and show_assets.rs into OUT_DIR.
 
 use std::f64::consts::PI;
 use std::fmt::Write as _;
 
-include!("../shared/mdec.rs");
+include!("../../shared/mdec.rs");
 
 /// A picture as a function of normalised screen position.
 type Shader = fn(f64, f64) -> Rgb;
@@ -203,10 +203,8 @@ fn tunnel(u: f64, v: f64, f: usize, n: usize) -> Rgb {
 
 // ---------------------------------------------------------------- MDEC encoding
 
-fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../shared/mdec.rs");
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+pub fn build(out: &str) {
+    let out = std::path::PathBuf::from(out);
     let qt = quant_tables();
     let mut data: Vec<u32> = vec![];
     let mut rs = String::new();
@@ -247,6 +245,6 @@ fn main() {
     writeln!(rs, "pub const SCALE: [i16; 64] = {:?};", scale_table()).unwrap();
 
     let bytes: Vec<u8> = data.iter().flat_map(|w| w.to_le_bytes()).collect();
-    std::fs::write(out.join("data.bin"), bytes).unwrap();
-    std::fs::write(out.join("assets.rs"), rs).unwrap();
+    std::fs::write(out.join("show_data.bin"), bytes).unwrap();
+    std::fs::write(out.join("show_assets.rs"), rs).unwrap();
 }

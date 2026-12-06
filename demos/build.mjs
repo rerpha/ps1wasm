@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DISCS } from './discs.mjs';
 
-const DEMOS = ['neon-coast', 'sound-lab', 'picture-show'];
+const DEMOS = ['neon-coast'];
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 const features = process.env.FEATURES ? ` --features ${process.env.FEATURES}` : '';
 execSync(`cargo build --release --workspace${features}`, { stdio: 'inherit' });
@@ -18,6 +18,17 @@ for (const name of DEMOS) {
   const exe = elfToExe(fs.readFileSync(`target/mipsel-sony-psx/release/${name}.exe`));
   fs.writeFileSync(`${name}/${name}.exe`, exe);
   console.log(`demos/${name}/${name}.exe: ${exe.length} bytes`);
+}
+// Gull Rock's chapter and extra data goes on its disc as files: copy the
+// build's output (the newest) next to its master
+{
+  const root = 'target/mipsel-sony-psx/release/build/gull-rock';
+  const outs = fs.readdirSync(root).map((d) => path.join(root, d, 'out')).filter((d) => fs.existsSync(path.join(d, 'show_data.bin')));
+  const out = outs.sort((a, b) => fs.statSync(path.join(b, 'show_data.bin')).mtimeMs - fs.statSync(path.join(a, 'show_data.bin')).mtimeMs)[0];
+  fs.mkdirSync('gull-rock/disc', { recursive: true });
+  for (const [from, to] of [['sea_sounds.bin', 'sea.spu'], ['dive_sounds.bin', 'dive.spu'], ['post_sounds.bin', 'post.spu'], ['dream_data.bin', 'dream.dat'], ['show_data.bin', 'show.dat']]) {
+    fs.copyFileSync(path.join(out, from), `gull-rock/disc/${to}`);
+  }
 }
 for (const name of Object.keys(DISCS)) {
   const exe = elfToExe(fs.readFileSync(`target/mipsel-sony-psx/release/${name}.exe`));

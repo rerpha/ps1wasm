@@ -131,18 +131,11 @@ fn restore(app: &Shared) {
 type Demo = (&'static str, &'static [(&'static str, &'static str)], &'static str);
 const DEMOS: &[Demo] = &[
     (
-        "cd-btn",
-        &[("Spindle.cue", "demos/spindle.cue"), ("spindle.bin", "demos/spindle.bin")],
-        "Spindle: X play/pause, L1/R1 tracks, ◀ ▶ seek, L2/R2 volume, ○ output mode, △ visualiser",
-    ),
-    (
         "rock-btn",
         &[("Gull Rock.cue", "demos/gull-rock.cue"), ("gull-rock.bin", "demos/gull-rock.bin")],
-        "Gull Rock: X goes on. Radio: tune with ◀ ▶, △ log. Boat: X ahead, steer ◀ ▶, △ fishes. Dive: hold X, □ photo. Plane: bank ◀ ▶, climb ▲ ▼",
+        "Gull Rock: X goes on. Five chapters, and the extras (a CD player, a synth, MDEC video): Select+Start leaves an extra",
     ),
-    ("city-btn", &[("Neon Coast", "demos/neon-coast.exe")], "Neon Coast: One Last Job. X gas, Square brake, O handbrake (drifts get views), Triangle camera. Stop at Doc's garage (cyan G) for repairs and upgrades"),
-    ("synth-btn", &[("Sound Lab", "demos/sound-lab.exe")], "Sound Lab: switch on Analog, then play with the left stick; right stick pans and adds reverb"),
-    ("mdec-btn", &[("Picture Show", "demos/picture-show.exe")], "Picture Show: X switches video / 24-bit gallery; in the gallery ◀ ▶ pick a picture, □ compares 15-bit"),
+    ("city-btn", &[("Neon Coast", "demos/neon-coast.exe")], "Neon Coast: X gas, Square brake, O handbrake, Triangle gets in/out (any car), L1/R1 radio, L2 horn, R2 camera"),
     ("demo-btn", &[("Controller demo", "test-files/controller.exe")], "Controller demo: every button lights up — try the keys, a gamepad or the touch controls"),
 ];
 
@@ -621,10 +614,17 @@ fn pointer(app: &Shared) {
 fn window_events(app: &Shared) {
     let w = window();
     {
-        // no browser menu on right-click while a game is loaded
-        let app = app.clone();
+        // while a game runs: no browser menu on right-click, and no text
+        // selection (a long press on a phone would select and offer to copy)
+        let playing = || document().body().is_some_and(|b| b.class_list().contains("playing"));
         on(&w, "contextmenu", move |e| {
-            if app.try_borrow().is_ok_and(|a| a.game.is_some()) {
+            if playing() {
+                e.prevent_default();
+            }
+        });
+        on(&w, "selectstart", move |e| {
+            let editable = e.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()).is_some();
+            if playing() && !editable {
                 e.prevent_default();
             }
         });

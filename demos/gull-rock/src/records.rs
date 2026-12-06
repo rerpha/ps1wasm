@@ -1,6 +1,6 @@
-//! Spindle — a CD player for the PlayStation in the style of the classic
-//! skinnable desktop players, made for ps1wasm. It boots from its own
-//! mixed-mode disc and plays the CD-DA tracks after the data track.
+//! The Keeper's Records (Spindle) — a CD player in the style of the classic
+//! skinnable desktop players, playing the CD-DA tracks after the game's
+//! data track.
 //!
 //! Shows off CD-DA: the table of contents (GetTN/GetTD), Play with
 //! autopause, position (GetlocP), seeking, the CD audio volume matrix
@@ -10,8 +10,6 @@
 //! and run through a little DFT. The full-screen visualiser feeds the last
 //! frame back as a texture, zoomed and turned. Bare metal, no BIOS calls.
 
-#![no_std]
-#![no_main]
 
 use psx_rt::cd;
 use psx_rt::draw::{self, rgb, xy};
@@ -611,31 +609,16 @@ impl Player {
 static mut SECTOR: [u32; 512] = [0; 512];
 static SILENCE: [u8; 64] = [0; 64];
 
-fn no_disc() -> ! {
-    hw::display_on(true);
-    let mut buf = 0;
-    loop {
-        draw::begin(buf);
-        draw::fill(0, buf * 256, 320, 240, 0);
-        draw::area(0, buf * 256, 320, 240);
-        draw::text(160 - 4 * 14, 110, b"SPINDLE PLAYER", rgb(255, 210, 120));
-        draw::text(160 - 4 * 28, 126, b"PLEASE BOOT ME FROM MY DISC.", rgb(220, 220, 220));
-        hw::draw_sync();
-        hw::vsync();
-        hw::display_at(buf * 256);
-        buf ^= 1;
-    }
-}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// The CD player, until Select+Start.
+pub fn run() {
     hw::init();
     // frame buffers at y = 0 and 256 so each is in one texture page row
     // (the visualiser textures from them); the font's CLUT below them
     draw::init(640, 500);
     spu::init(&SILENCE);
     if !cd::init() {
-        no_disc();
+        return;
     }
     let mut p = Player {
         tracks: [Track::default(); MAX_TRACKS],
@@ -656,7 +639,7 @@ pub extern "C" fn rust_main() -> ! {
         peaks: [0; BANDS],
         scope: [0; 128],
         t: 0,
-        prev: 0,
+        prev: !0, // the button that opened the player is still down
         held: 0,
         rng: 0x2545_F491,
         message: (b"WELCOME TO SPINDLE", 150),
@@ -710,6 +693,9 @@ pub extern "C" fn rust_main() -> ! {
     let mut first = true;
     loop {
         let pad = hw::read_pad();
+        if pad.buttons & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
+            break; // back to the lighthouse
+        }
         p.update(&pad);
         frame.begin_area(buf, 0, buf as u32 * 256, 320, 240, true);
         p.draw(&mut frame);
@@ -724,4 +710,7 @@ pub extern "C" fn rust_main() -> ! {
         frame.send();
         buf ^= 1;
     }
+    cd::stop();
+    spu::cd_volume(0, 0);
+    spu::cd_audio(false, false);
 }

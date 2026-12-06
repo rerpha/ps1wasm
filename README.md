@@ -9,13 +9,11 @@ A PS1 emulator written in Rust and compiled to WebAssembly, so it runs in a
 web browser.
 
 **Try it:** https://rerpha.github.io/ps1wasm/ — the start screen has
-demos made for this project (nothing else needed): **Gull Rock** (a
-stormy night at a lighthouse in five chapters on one CD: XA radio, the boat
-home, a dive, a mail flight and a megademo dream that pushes every part of
-the console, saved to the memory card), **Spindle** (a CD player with a live
-spectrum analyser), **Neon Coast** (a crime-caper story in a 3D open city),
-**Sound Lab** (a music toy for the sound chip), **Picture Show** (MDEC
-video and 24-bit hi-res pictures) and a controller test. Or use **Use OpenBIOS** and drop in a homebrew game.
+demos made for this project (nothing else needed): **Neon Coast** (a
+crime story in a 3D open city: drive, steal cars, rob stores, outrun the
+police, with a radio) and **Gull Rock** (a stormy night at a lighthouse in
+five chapters on one CD, with a CD player, a synth and MDEC video as
+extras), and a controller test. Or use **Use OpenBIOS** and drop in a homebrew game.
 
 ## Run it locally
 

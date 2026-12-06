@@ -37,10 +37,15 @@ pub fn init(data: &[u8]) {
     w32(0x0F0, r32(0x0F0) | (8 << 16));
     reg(0x1A6, (BASE / 8) as u16);
     cnt(0xC000 | (2 << 4));
-    w32(0x0C0, data.as_ptr() as u32 & 0x00FF_FFFF);
-    w32(0x0C4, (((data.len() / 64) as u32) << 16) | 16);
-    w32(0x0C8, 0x0100_0201);
-    while r32(0x0C8) & (1 << 24) != 0 {}
+    // whole 64-byte blocks only: a count of 0 would mean 65536 blocks to
+    // the DMA, flooding SPU RAM with whatever follows `data`
+    let blocks = (data.len() / 64) as u32;
+    if blocks > 0 {
+        w32(0x0C0, data.as_ptr() as u32 & 0x00FF_FFFF);
+        w32(0x0C4, (blocks << 16) | 16);
+        w32(0x0C8, 0x0100_0201);
+        while r32(0x0C8) & (1 << 24) != 0 {}
+    }
     cnt(0xC000);
 }
 

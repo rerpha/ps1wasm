@@ -13,14 +13,12 @@
 use psx_rt::draw::{self, rgb, xy, ST_ADD, ST_HALF, ST_SUB};
 use psx_rt::hw::{self, btn, gp0, gp0_cmd};
 
+#[allow(dead_code)] // the sizes: the data is on the disc now
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/sea_assets.rs"));
 }
 use assets::SIN;
 
-#[repr(C, align(4))]
-struct Aligned<T: ?Sized>(T);
-static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/sea_sounds.bin")));
 
 // ------------------------------------------------------------------ world
 
@@ -991,7 +989,7 @@ pub fn run() {
     hw::init();
     draw::init(640, 480);
     hw::upload(704, 0, 16, 64, &assets::WATER);
-    spu::init(&SOUNDS.0);
+    spu::init(crate::disc::load(b"SEA.SPU;1"));
     spu::play(V_ENGINE, assets::ENGINE, 0x0600, 0);
     spu::play(V_SEA, assets::SEA, 0x0800, 0x1000);
 

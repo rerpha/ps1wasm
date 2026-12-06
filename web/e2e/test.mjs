@@ -91,14 +91,11 @@ check(await menu(), 'right-click works normally before a game is loaded');
 await page.click('#city-btn');
 check(await waitFor(async () => (await colours()) > 200, 15000), '"Neon Coast (3D)" renders the 3D city');
 check(!(await menu()), 'no right-click menu while a game is loaded');
+const select = () => page.evaluate(() => document.body.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true })));
+check(!(await select()), 'no text selection (iOS long-press copy) while a game is loaded');
+check(await page.evaluate(() => getComputedStyle(document.body).webkitUserSelect || getComputedStyle(document.body).userSelect) === 'none', 'the page is unselectable while playing');
 await page.click('#btn-eject');
 check(await menu(), 'right-click works again after ejecting');
-await page.click('#synth-btn');
-check(await waitFor(async () => (await colours()) > 150, 15000), '"Sound Lab (SPU)" draws its UI');
-await page.click('#btn-eject');
-await page.click('#mdec-btn');
-check(await waitFor(async () => (await colours()) > 200, 15000), '"Picture Show (MDEC)" plays its video');
-await page.click('#btn-eject');
 
 // ---------------------------------------------------------------- 2. EXE without BIOS (file picker)
 await page.setInputFiles('#game-input', testFile('demo.exe'));
@@ -292,12 +289,9 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
     ok = await room();
   }
   check(ok, '"Gull Rock (CD)" boots its disc and draws the keeper\'s room');
+  check(!(await n.evaluate(() => document.body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))), 'no right-click menu while a disc game runs');
   check(/OpenBIOS/.test(await n.textContent('#bios-status')), 'the disc demo boots through the bundled OpenBIOS');
-  await n.click('#btn-eject');
-  await n.click('#cd-btn');
-  ok = false;
-  for (let t = 0; t < 150 && !ok; t++) { await n.waitForTimeout(200); ok = await room(); }
-  check(ok, '"Spindle (CD player)" boots its audio CD');
+
   await nctx.close();
 }
 

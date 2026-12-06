@@ -392,3 +392,220 @@ fn after_the_dream_the_title_returns() {
     assert!(brightness(&screen(&p), 0, 0, 320, 150) > 20.0, "the title's night sky");
     assert_eq!(saved_chapter(&p), Some(4));
 }
+
+// ---------------------------------------------------------------- extras
+
+const R1: u16 = 1 << 11;
+const SQUARE: u16 = 1 << 15;
+const RIGHT: u16 = 1 << 5;
+const DOWN: u16 = 1 << 6;
+const SELECT: u16 = 1 << 0;
+const START: u16 = 1 << 3;
+
+/// Open extra `k` from the title (a fresh card: past chapter I's line, the
+/// locked chapters are skipped).
+fn extra(k: usize) -> Psx {
+    let mut p = boot(card(None));
+    for _ in 0..=k {
+        hold(&mut p, DOWN, 4);
+        frames(&mut p, 6);
+    }
+    hold(&mut p, CROSS, 4);
+    frames(&mut p, 60);
+    p
+}
+
+fn records() -> Psx {
+    let mut p = extra(0);
+    for _ in 0..600 {
+        frames(&mut p, 2);
+        if p.bus.cdrom.is_reading() {
+            break;
+        }
+    }
+    frames(&mut p, 120);
+    p
+}
+
+fn music_box(analog: bool) -> Psx {
+    let mut p = boot(card(None));
+    p.bus.sio.ports[0].pad.analog = analog;
+    for _ in 0..2 {
+        hold(&mut p, DOWN, 4);
+        frames(&mut p, 6);
+    }
+    hold(&mut p, CROSS, 4);
+    frames(&mut p, 60);
+    p
+}
+
+fn tap(p: &mut Psx, mask: u16) {
+    hold(p, mask, 4);
+    frames(p, 4);
+}
+
+fn hold_wait(p: &mut Psx, mask: u16) {
+    hold(p, mask, 4);
+    frames(p, 40);
+}
+
+fn screen_wh(p: &Psx) -> (u32, u32, Vec<[u8; 3]>) {
+    let mut buf = vec![];
+    let (w, h) = p.render(&mut buf);
+    (w, h, buf.chunks(4).map(|c| [c[0], c[1], c[2]]).collect())
+}
+
+/// Mean loudness of the audio over `n` frames.
+fn loudness(p: &mut Psx, n: u32) -> f64 {
+    let (l, r) = levels(p, n);
+    (l + r) / 2.0
+}
+
+/// Mean absolute level of each channel over `n` frames.
+fn levels(p: &mut Psx, n: u32) -> (f64, f64) {
+    let mut a = vec![];
+    p.take_audio(&mut a);
+    a.clear();
+    frames(p, n);
+    p.take_audio(&mut a);
+    let (mut l, mut r) = (0f64, 0f64);
+    for s in a.chunks(2) {
+        l += (s[0] as f64).abs();
+        r += (s[1] as f64).abs();
+    }
+    let k = (a.len() / 2).max(1) as f64;
+    (l / k, r / k)
+}
+
+#[test]
+fn select_and_start_leave_an_extra() {
+    let mut p = extra(1);
+    hold(&mut p, SELECT | START, 6);
+    frames(&mut p, 60);
+    assert!(brightness(&screen(&p), 0, 0, 320, 150) > 20.0, "the title's night sky");
+    assert!(!p.bus.gpu.depth24);
+}
+
+#[test]
+fn records_plays_the_audio_tracks_with_a_live_spectrum() {
+    let mut p = records();
+    assert!(p.bus.cdrom.is_reading(), "CD-DA is playing");
+    assert!(loudness(&mut p, 30) > 300.0, "the music reaches the SPU's output");
+    // spectrum bars: green and red in the display's lower half
+    let px = screen(&p);
+    let bars = (52..84).flat_map(|y| (12..120).map(move |x| (x, y))).filter(|&(x, y)| {
+        let [r, g, b] = px[y * 320 + x];
+        (g > 150 && r < 120 && b < 120) || (r > 150 && g < 120)
+    });
+    assert!(bars.count() > 60, "the spectrum analyser shows the music");
+    // R1: the next track (its playlist line lights up)
+    hold_wait(&mut p, R1);
+    let px = screen(&p);
+    let row = |k: usize| px[(126 + 20 + k * 12 + 2) * 320 + 200];
+    assert!(row(1)[2] > row(0)[2] + 40, "track 2 selected: {:?} vs {:?}", row(1), row(0));
+    assert!(p.bus.cdrom.is_reading());
+}
+
+#[test]
+fn records_the_full_screen_visualiser_draws() {
+    let mut p = records();
+    hold_wait(&mut p, TRIANGLE);
+    hold_wait(&mut p, TRIANGLE);
+    frames(&mut p, 60);
+    let n = colours(&screen(&p));
+    assert!(n > 800, "{} colours", n);
+}
+
+#[test]
+fn music_box_draws_its_ui() {
+    let p = music_box(false);
+    let mut buf = vec![];
+    p.render(&mut buf);
+    let colours: HashSet<_> = buf.chunks(4).map(|c| [c[0], c[1], c[2]]).collect();
+    assert!(colours.len() > 200, "{} colours", colours.len());
+}
+
+#[test]
+fn music_box_plays_music_in_stereo() {
+    let mut p = music_box(false);
+    let (l, r) = levels(&mut p, 240);
+    assert!(l > 300.0 && r > 300.0, "levels {:.0} / {:.0}", l, r);
+}
+
+#[test]
+fn music_box_right_stick_pans() {
+    let mut p = music_box(true);
+    // drums and bass stay centred: listen to the panned parts only
+    tap(&mut p, CROSS);
+    tap(&mut p, CIRCLE);
+    let ratio = |p: &mut Psx, rx: u8| {
+        p.bus.sio.ports[0].pad.sticks[0] = rx;
+        frames(p, 30);
+        let (l, r) = levels(p, 240);
+        l / r
+    };
+    let left = ratio(&mut p, 0x00);
+    let right = ratio(&mut p, 0xFF);
+    assert!(left / right > 1.5, "pan barely changes the balance: {:.3} vs {:.3}", left, right);
+}
+
+#[test]
+fn music_box_muting_every_track_goes_quiet() {
+    let mut p = music_box(false);
+    let (l0, _) = levels(&mut p, 120);
+    for b in [CROSS, CIRCLE, SQUARE, TRIANGLE, R1] {
+        tap(&mut p, b);
+    }
+    frames(&mut p, 240); // release tails and reverb fade out
+    let (l1, _) = levels(&mut p, 120);
+    assert!(l1 < l0 / 10.0, "still {:.0} after muting (was {:.0})", l1, l0);
+}
+
+/// The Magic Lantern, once its pictures have loaded from the disc.
+fn lantern() -> Psx {
+    let mut p = extra(2);
+    for _ in 0..300 {
+        frames(&mut p, 2);
+        if colours(&screen_wh(&p).2) > 1000 {
+            break;
+        }
+    }
+    p
+}
+
+#[test]
+fn lantern_video_plays_as_a_texture() {
+    let mut p = lantern();
+    let (w, h, a) = screen_wh(&p);
+    assert_eq!((w, h), (320, 240));
+    assert!(colours(&a) > 1000, "{} colours", colours(&a));
+    frames(&mut p, 10);
+    let (_, _, b) = screen_wh(&p);
+    let changed = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+    assert!(changed > a.len() / 4, "the video moves ({} pixels changed)", changed);
+}
+
+#[test]
+fn lantern_gallery_shows_true_colour_hi_res_stills() {
+    let mut p = lantern();
+    hold_wait(&mut p, CROSS);
+    assert!(p.bus.gpu.depth24, "24-bit display");
+    let (w, h, px) = screen_wh(&p);
+    assert_eq!((w, h), (640, 480), "640x480 interlaced");
+    let n24 = colours(&px);
+    assert!(n24 > 20_000, "true colour: {} colours", n24);
+
+    // next picture: a different image
+    hold_wait(&mut p, RIGHT);
+    let (_, _, px2) = screen_wh(&p);
+    let changed = px.iter().zip(&px2).filter(|(a, b)| a != b).count();
+    assert!(changed > px.len() / 2, "new picture ({} pixels changed)", changed);
+
+    // Square: the same picture decoded to 15 bits (fewer colours, still detailed)
+    let n24b = colours(&px2);
+    hold_wait(&mut p, SQUARE);
+    assert!(!p.bus.gpu.depth24, "15-bit display");
+    let (_, _, px3) = screen_wh(&p);
+    let n15 = colours(&px3);
+    assert!(n15 > 2000 && n15 < n24b, "15-bit: {} colours (24-bit had {})", n15, n24b);
+}

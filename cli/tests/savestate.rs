@@ -292,28 +292,73 @@ fn deterministic_3d_game_while_driving() {
     check("neon coast", &make, 60, 90);
 }
 
+/// Like `check`, for a machine already brought to the interesting point
+/// (by playing): save, run on; a fresh machine (`fresh`: same BIOS and
+/// disc) loads the save and must run on identically.
+fn check_from(name: &str, mut p: Psx, fresh: &dyn Fn() -> Psx, after: u32) {
+    let saved = p.save_state();
+    frames(&mut p, after);
+    let a = p.save_state();
+    let mut q = fresh();
+    q.load_state(&saved).expect("load");
+    frames(&mut q, after);
+    let b = q.save_state();
+    if a != b {
+        let first = a.iter().zip(&b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+        panic!("{}: states diverge at byte {} of {}", name, first, a.len());
+    }
+}
+
+/// OpenBIOS with the Gull Rock disc in (None without Node.js to master it).
+fn gull_rock() -> Option<Psx> {
+    let cue = ps1wasm_cli::testkit::host::disc("gull-rock")?;
+    let sheet = ps1wasm_core::disc::CueSheet::parse(&std::fs::read_to_string(&cue).unwrap()).unwrap();
+    let bin = std::fs::read(cue.with_extension("bin")).unwrap();
+    let n = bin.len() as u64;
+    let mut p = Psx::new();
+    p.load_bios(&openbios()).unwrap();
+    p.insert_disc(Disc::from_cue(&sheet, &[n], Box::new(MemReader(vec![bin]))).unwrap());
+    Some(p)
+}
+
+/// Gull Rock's extra `k` (from the title: a fresh card, down k+1, X).
+fn gull_rock_extra(k: usize, analog: bool) -> Option<Psx> {
+    let mut p = gull_rock()?;
+    p.bus.sio.ports[0].pad.analog = analog;
+    frames(&mut p, 900); // through the BIOS to the title
+    for _ in 0..=k {
+        p.set_buttons(0, 1 << 6); // down
+        frames(&mut p, 4);
+        p.set_buttons(0, 0);
+        frames(&mut p, 6);
+    }
+    p.set_buttons(0, 1 << 14); // X
+    frames(&mut p, 4);
+    p.set_buttons(0, 0);
+    frames(&mut p, 150);
+    Some(p)
+}
+
 #[test]
 fn deterministic_spu_music() {
-    // Sound Lab: SPU voices, ADSR, noise, pitch modulation, reverb, capture
-    let exe = std::fs::read(ps1wasm_cli::testkit::host::repo("demos/sound-lab/sound-lab.exe")).unwrap();
-    let make = || {
-        let mut p = Psx::new();
-        p.load_exe_now(&exe).unwrap();
-        p.bus.sio.ports[0].pad.analog = true;
-        p.bus.sio.ports[0].pad.sticks = [0x20, 0x30, 0xE0, 0x80]; // pan, reverb, play the lead
-        p
-    };
-    check("sound lab", &make, 90, 120);
+    // the Music Box: SPU voices, ADSR, noise, pitch modulation, reverb,
+    // capture, with the lead played on the stick
+    let Some(mut p) = gull_rock_extra(1, true) else { return eprintln!("skipped: no demo discs") };
+    p.bus.sio.ports[0].pad.sticks = [0x20, 0x30, 0xE0, 0x80];
+    frames(&mut p, 60);
+    check_from("music box", p, &|| gull_rock().unwrap(), 120);
 }
 
 #[test]
 fn deterministic_mdec_video() {
-    // Picture Show: MDEC decoding with DMA out started before DMA in
-    let exe = std::fs::read(ps1wasm_cli::testkit::host::repo("demos/picture-show/picture-show.exe")).unwrap();
-    let make = || {
-        let mut p = Psx::new();
-        p.load_exe_now(&exe).unwrap();
-        p
-    };
-    check("picture show", &make, 45, 60);
+    // the Magic Lantern: MDEC decoding with DMA out started before DMA in
+    let Some(p) = gull_rock_extra(2, false) else { return eprintln!("skipped: no demo discs") };
+    check_from("magic lantern", p, &|| gull_rock().unwrap(), 60);
+}
+
+#[test]
+fn deterministic_cd_audio() {
+    // the Keeper's Records: CD-DA playing, mixed by the SPU, captured
+    let Some(p) = gull_rock_extra(0, false) else { return eprintln!("skipped: no demo discs") };
+    check_from("keeper's records", p, &|| gull_rock().unwrap(), 60);
 }
