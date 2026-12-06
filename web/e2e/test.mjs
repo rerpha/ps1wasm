@@ -293,6 +293,11 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   for (let t = 0; t < 150 && !ok; t++) { await n.waitForTimeout(200); ok = await room(); }
   check(ok, '"Night Signal (CD)" boots its disc and draws the room');
   check(/OpenBIOS/.test(await n.textContent('#bios-status')), 'the disc demo boots through the bundled OpenBIOS');
+  await n.click('#btn-eject');
+  await n.click('#cd-btn');
+  ok = false;
+  for (let t = 0; t < 150 && !ok; t++) { await n.waitForTimeout(200); ok = await room(); }
+  check(ok, '"Spindle (CD player)" boots its audio CD');
   await nctx.close();
 }
 

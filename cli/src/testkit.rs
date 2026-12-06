@@ -763,6 +763,28 @@ pub mod host {
         p.exists().then_some(p)
     }
 
+    /// The demos' disc images (mastered from their committed programs by
+    /// `node demos/discs.mjs`, once per test run, into target/discs): the
+    /// cue sheet of disc `name`. None without Node.js.
+    pub fn disc(name: &str) -> Option<PathBuf> {
+        static MADE: std::sync::Once = std::sync::Once::new();
+        let dir = repo("target/discs");
+        MADE.call_once(|| {
+            let ok = std::process::Command::new("node")
+                .arg(repo("demos/discs.mjs"))
+                .arg(&dir)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if !ok {
+                eprintln!("couldn't master the demo discs (is Node.js installed?)");
+            }
+        });
+        let cue = dir.join(format!("{}.cue", name));
+        cue.exists().then_some(cue)
+    }
+
     /// Decode a PNG to (width, height, RGB pixels), whatever its colour type.
     pub fn load_png(path: &Path) -> Option<(usize, usize, Vec<[u8; 3]>)> {
         let mut dec = png::Decoder::new(std::fs::File::open(path).ok()?);

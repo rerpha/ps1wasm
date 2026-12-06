@@ -101,9 +101,9 @@ mod tests {
     #[test]
     fn round_trip_of_the_demo_disc() {
         // Form 1 data and Form 2 XA audio sectors, mastered elsewhere
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../demos/night-signal/night-signal.bin");
-        let bin = std::fs::read(path).expect("night-signal.bin");
-        let part = &bin[..2352 * 200];
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mastered.bin");
+        let bin = std::fs::read(path).expect("tests/fixtures/mastered.bin");
+        let part = &bin[..];
         let e = crate::make::ecm(part);
         assert!(e.len() < part.len());
         assert_eq!(unecm(&e).unwrap(), part);

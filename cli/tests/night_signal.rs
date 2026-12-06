@@ -13,9 +13,9 @@ const LEFT: u16 = 1 << 7;
 const TRIANGLE: u16 = 1 << 12;
 
 fn boot() -> Psx {
-    let dir = host::repo("demos/night-signal");
-    let sheet = CueSheet::parse(&std::fs::read_to_string(dir.join("night-signal.cue")).unwrap()).unwrap();
-    let bin = std::fs::read(dir.join("night-signal.bin")).expect("demos/night-signal/night-signal.bin");
+    let cue = host::disc("night-signal").expect("the demo discs (needs Node.js)");
+    let sheet = CueSheet::parse(&std::fs::read_to_string(&cue).unwrap()).unwrap();
+    let bin = std::fs::read(cue.with_extension("bin")).unwrap();
     let n = bin.len() as u64;
     let mut p = Psx::new();
     p.load_bios(&host::openbios()).unwrap();

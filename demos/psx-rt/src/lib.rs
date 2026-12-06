@@ -6,6 +6,7 @@
 #![no_std]
 #![feature(asm_experimental_arch)]
 
+pub mod cd;
 pub mod draw;
 pub mod font;
 pub mod gte;

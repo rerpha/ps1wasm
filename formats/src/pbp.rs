@@ -148,10 +148,11 @@ mod tests {
 
     #[test]
     fn single_and_multi_disc_eboots() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../demos/night-signal/night-signal.bin");
-        let bin = std::fs::read(path).expect("night-signal.bin");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mastered.bin");
+        let bin = std::fs::read(path).expect("tests/fixtures/mastered.bin");
         let a = &bin[..BLOCK * 4];
-        let b = &bin[BLOCK * 4..BLOCK * 8];
+        let b: Vec<u8> = a.iter().map(|x| x ^ 0x5A).collect(); // a different disc
+        let b = &b[..];
         let one = Rc::new(crate::make::pbp(&[a]));
         assert_eq!(pbp_disc_count(&one), Ok(1));
         let mut disc = open_pbp(one, 0).unwrap();

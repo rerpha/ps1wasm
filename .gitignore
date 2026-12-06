@@ -10,5 +10,3 @@ bios/
 web/e2e/node_modules/
 test-assets/
 !web/static/openbios/openbios.bin
-!demos/*/*.bin
-!demos/*/*.cue

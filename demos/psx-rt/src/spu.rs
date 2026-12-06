@@ -102,6 +102,37 @@ pub fn noise_clock(n: u16) {
     cnt(unsafe { CNT });
 }
 
+/// CD audio into the mix (SPUCNT bit 0), optionally through the reverb
+/// (bit 2).
+pub fn cd_audio(on: bool, reverb: bool) {
+    unsafe { CNT = (CNT & !0x05) | on as u16 | (reverb as u16) << 2 };
+    cnt(unsafe { CNT });
+}
+
+/// How loud CD audio is mixed in, left and right (0..0x7FFF).
+pub fn cd_volume(l: u16, r: u16) {
+    reg(0x1B0, l);
+    reg(0x1B2, r);
+}
+
+/// Copy SPU RAM from `addr` into `out` by DMA (multiples of 16 words).
+pub fn read(addr: u32, out: &mut [u32]) {
+    reg(0x1A6, (addr / 8) as u16);
+    cnt(unsafe { CNT } | (3 << 4)); // DMA read
+    w32(0x0C0, out.as_mut_ptr() as u32 & 0x00FF_FFFF);
+    w32(0x0C4, (((out.len() / 16) as u32) << 16) | 16);
+    w32(0x0C8, 0x0100_0200);
+    while r32(0x0C8) & (1 << 24) != 0 {}
+    cnt(unsafe { CNT });
+}
+
+/// Which half of the capture buffers the SPU is writing (0 or 1). The
+/// buffers (CD left at 0x000, right at 0x400, 512 samples each) hold the
+/// last ~11.6 ms of CD audio.
+pub fn capture_half() -> u32 {
+    (r16(SPU + 0x1AE) >> 11) as u32 & 1
+}
+
 /// Volume (left, right) and pitch of a playing voice.
 pub fn set(v: usize, pitch: u16, l: u16, r: u16) {
     reg(v * 16, l.min(0x3FFF));

@@ -78,9 +78,9 @@ mod tests {
     /// a separate implementation: its Form 1 sectors must check out.
     #[test]
     fn matches_the_demo_discs_sectors() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../demos/night-signal/night-signal.bin");
-        let bin = std::fs::read(path).expect("night-signal.bin");
-        for lba in [16usize, 20, 21, 40, 100] {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mastered.bin");
+        let bin = std::fs::read(path).expect("tests/fixtures/mastered.bin");
+        for lba in [16usize, 20, 21, 30, 47] {
             let mut s: [u8; 2352] = bin[lba * 2352..(lba + 1) * 2352].try_into().unwrap();
             assert_eq!(s[18] & 0x20, 0, "Form 1");
             let want = s;

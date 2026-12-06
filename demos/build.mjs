@@ -1,6 +1,6 @@
 // Builds every demo (Rust nightly, mipsel-sony-psx) and packs each ELF into
-// a PS-X EXE in the demo's folder: demos/<name>/<name>.exe. Disc demos get
-// a CD image instead (demos/<name>/<name>.bin + .cue, made by its master.mjs).
+// a PS-X EXE in the demo's folder: demos/<name>/<name>.exe. Disc demos'
+// programs go on their CD images, made from these by discs.mjs.
 //   node demos/build.mjs                (needs: rustup toolchain nightly + rust-src)
 //   FEATURES=neon-coast/perf node demos/build.mjs
 import { execSync } from 'node:child_process';
@@ -8,10 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { master } from './night-signal/master.mjs';
+import { DISCS } from './discs.mjs';
 
 const DEMOS = ['neon-coast', 'sound-lab', 'picture-show', 'albatross', 'descent', 'last-post', 'keepers-dream'];
-const DISCS = { 'night-signal': master };
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 const features = process.env.FEATURES ? ` --features ${process.env.FEATURES}` : '';
 execSync(`cargo build --release --workspace${features}`, { stdio: 'inherit' });
@@ -20,11 +19,10 @@ for (const name of DEMOS) {
   fs.writeFileSync(`${name}/${name}.exe`, exe);
   console.log(`demos/${name}/${name}.exe: ${exe.length} bytes`);
 }
-for (const [name, make] of Object.entries(DISCS)) {
-  const { bin, cue } = make(elfToExe(fs.readFileSync(`target/mipsel-sony-psx/release/${name}.exe`)));
-  fs.writeFileSync(`${name}/${name}.bin`, bin);
-  fs.writeFileSync(`${name}/${name}.cue`, cue);
-  console.log(`demos/${name}/${name}.bin: ${bin.length} bytes`);
+for (const name of Object.keys(DISCS)) {
+  const exe = elfToExe(fs.readFileSync(`target/mipsel-sony-psx/release/${name}.exe`));
+  fs.writeFileSync(`${name}/${name}.exe`, exe);
+  console.log(`demos/${name}/${name}.exe: ${exe.length} bytes (on its disc: node demos/discs.mjs OUT_DIR)`);
 }
 
 function elfToExe(elf) {

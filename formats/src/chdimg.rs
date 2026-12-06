@@ -139,8 +139,8 @@ mod tests {
 
     #[test]
     fn reads_data_and_audio_tracks() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../demos/night-signal/night-signal.bin");
-        let bin = std::fs::read(path).expect("night-signal.bin");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mastered.bin");
+        let bin = std::fs::read(path).expect("tests/fixtures/mastered.bin");
         let data = &bin[..37 * 2352];
         // audio with its 2 s pregap stored at the start (PGTYPE V...)
         let audio: Vec<u8> = (0..300 * 2352u32).map(|i| ((i * 7 + i / 2352) & 0xFF) as u8).collect();
