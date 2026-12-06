@@ -1,5 +1,5 @@
-//! Albatross: The Last Mile — a short night-fishing game for the PlayStation,
-//! made for ps1wasm. The trawler from Night Signal must thread the reef to
+//! Chapter II, The Last Mile: a short night-fishing game. The trawler from
+//! chapter I must thread the reef to
 //! Kettle Harbour in the dark, fishing what it can on the way; only the
 //! sweeping beam of Gull Rock light, the ship's lantern and the breakers
 //! show where the rocks are. Out of the light, panic rises — and the dark
@@ -8,24 +8,19 @@
 //! Shows off the GPU's mask bit (the light shapes mark pixels, then a
 //! darkness pass skips them), CLUT cycling on a texture-windowed water
 //! sprite, gouraud/semi-transparent primitives, SPU samples with pitch
-//! control, and a save file on the memory card. Bare metal, no BIOS calls.
-
-#![no_std]
-#![no_main]
-
-mod memcard;
+//! control.
 
 use psx_rt::draw::{self, rgb, xy, ST_ADD, ST_HALF, ST_SUB};
 use psx_rt::hw::{self, btn, gp0, gp0_cmd};
 
 mod assets {
-    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+    include!(concat!(env!("OUT_DIR"), "/sea_assets.rs"));
 }
 use assets::SIN;
 
 #[repr(C, align(4))]
 struct Aligned<T: ?Sized>(T);
-static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/sounds.bin")));
+static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/sea_sounds.bin")));
 
 // ------------------------------------------------------------------ world
 
@@ -222,8 +217,8 @@ struct Game {
     wake_i: usize,
     prev: u16,
     rng: Rng,
-    card: Option<memcard::Log>,
-    saved: Option<bool>,
+    /// The harbour reached and the player moved on.
+    done: bool,
     spot_used: [bool; SPOTS.len()],
     hold: [u8; HOLD],
     n_hold: usize,
@@ -243,7 +238,7 @@ impl Game {
         let mut rocks = [Rock::default(); MAX_ROCKS];
         let n = make_reef(&mut rocks);
         let mut g = Game {
-            phase: Phase::Title,
+            phase: Phase::Story,
             t: 0,
             rocks,
             n,
@@ -263,8 +258,7 @@ impl Game {
             wake_i: 0,
             prev: 0,
             rng: Rng(0x1234_5679),
-            card: memcard::load(),
-            saved: None,
+            done: false,
             spot_used: [false; SPOTS.len()],
             hold: [0; HOLD],
             n_hold: 0,
@@ -338,35 +332,12 @@ impl Game {
             }
             Phase::Home => {
                 self.speed = self.speed * 31 / 32;
-                if self.t == 2 {
-                    self.log_crossing();
-                }
                 if go && self.t > 120 {
-                    self.go(Phase::Title);
+                    self.done = true;
                 }
             }
         }
         self.sound();
-    }
-
-    fn log_crossing(&mut self) {
-        let Some(mut log) = self.card else {
-            self.saved = Some(false);
-            return;
-        };
-        log.crossings += 1;
-        log.fish += self.n_hold as u32;
-        log.wrong += self.hold[..self.n_hold].iter().filter(|&&f| FISH[f as usize].1).count() as u32;
-        let frames = self.t_sail;
-        if log.best_frames == 0 || frames < log.best_frames {
-            log.best_frames = frames;
-            log.best_scrapes = self.scrapes;
-        }
-        let ok = memcard::save(&log);
-        if ok {
-            self.card = Some(log);
-        }
-        self.saved = Some(ok);
     }
 
     fn sail(&mut self, pad: &hw::Pad, press: u16) {
@@ -821,32 +792,6 @@ impl Game {
                 panel(60, 30, 200, 128);
                 text_c(46, b"ALBATROSS", rgb(255, 200, 120));
                 text_c(60, b"THE LAST MILE", ink);
-                match &self.card {
-                    Some(log) if log.crossings > 0 => {
-                        text_c(80, b"MEMORY CARD 1 LOG", rgb(150, 190, 255));
-                        let mut line = [b' '; 24];
-                        put(&mut line, 0, b"FISH ");
-                        num(&mut line, 5, log.fish, 1);
-                        put(&mut line, 11, b"STRANGE ");
-                        num(&mut line, 19, log.wrong, 1);
-                        text_c(122, trim(&line), ink);
-                        let mut line = [b' '; 24];
-                        put(&mut line, 0, b"CROSSINGS ");
-                        num(&mut line, 10, log.crossings, 3);
-                        text_c(98, trim(&line), ink);
-                        let mut line = [b' '; 24];
-                        put(&mut line, 0, b"BEST ");
-                        clock(&mut line, 5, log.best_frames);
-                        put(&mut line, 11, b"SCRAPES ");
-                        num(&mut line, 19, log.best_scrapes, 1);
-                        text_c(110, trim(&line), ink);
-                    }
-                    Some(_) => text_c(98, b"NO CROSSINGS LOGGED YET.", ink),
-                    None => {
-                        text_c(92, b"NO MEMORY CARD IN SLOT 1:", rgb(255, 150, 120));
-                        text_c(104, b"YOUR LOG WON'T BE SAVED.", rgb(255, 150, 120));
-                    }
-                }
                 if self.t / 30 % 2 == 0 {
                     text_c(138, b"PRESS START", rgb(255, 255, 255));
                 }
@@ -932,12 +877,6 @@ impl Game {
                 put(&mut line, 11, b"SCRAPES ");
                 num(&mut line, 19, self.scrapes, 1);
                 text_c(110, trim(&line), ink);
-                let saved: &[u8] = match self.saved {
-                    Some(true) => b"LOGGED ON MEMORY CARD 1.",
-                    Some(false) => b"NOT SAVED: NO CARD / CARD FULL.",
-                    None => b"",
-                };
-                text_c(128, saved, rgb(150, 190, 255));
                 text_c(150, b"PRESS X", rgb(200, 200, 200));
             }
         }
@@ -1047,8 +986,8 @@ fn water_clut(phase: u32) -> [u32; 8] {
     core::array::from_fn(|k| px(2 * k) | px(2 * k + 1) << 16)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// Play the chapter; returns when it's over.
+pub fn run() {
     hw::init();
     draw::init(640, 480);
     hw::upload(704, 0, 16, 64, &assets::WATER);
@@ -1060,7 +999,7 @@ pub extern "C" fn rust_main() -> ! {
     let mut buf = 0;
     let mut first = true;
     let mut phase = 0u32;
-    loop {
+    while !game.done {
         let pad = hw::read_pad();
         game.update(&pad);
         phase = phase.wrapping_add(1);

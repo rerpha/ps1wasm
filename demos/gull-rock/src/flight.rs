@@ -1,4 +1,4 @@
-//! Last Post — a short 3D flying story for the PlayStation, made for
+//! Chapter IV, Last Post — a short 3D flying story, made for
 //! ps1wasm. The morning after the storm, Teo flies the island mail in the
 //! seaplane Kittiwake: Gull Rock light, Farrow Bank, Kettle Harbour (with
 //! the Albatross crew's letters home) and the city across the bay, while
@@ -10,8 +10,6 @@
 //! morning mist is the depth cueing), a sky gradient that banks with the
 //! plane, RTPT/NCLIP/AVSZ4 and ordering tables. Bare metal, no BIOS calls.
 
-#![no_std]
-#![no_main]
 
 use psx_rt::draw::{self, rgb, xy};
 use psx_rt::gte::{self, cos, sin, Mat, SV, V3};
@@ -20,12 +18,12 @@ use psx_rt::ot::{self, Frame, ST_ADD, ST_SUB};
 use psx_rt::spu;
 
 mod assets {
-    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+    include!(concat!(env!("OUT_DIR"), "/post_assets.rs"));
 }
 
 #[repr(C, align(4))]
 struct Aligned<T: ?Sized>(T);
-static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/sounds.bin")));
+static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/post_sounds.bin")));
 
 // ------------------------------------------------------------------ world
 // x east, z north, y down (heights are negative y); sea level y = 0.
@@ -244,6 +242,8 @@ const INTRO: [[&[u8]; 2]; 3] = [
 ];
 
 struct Game {
+    /// The end card was read: the chapter is over.
+    done: bool,
     phase: Phase,
     t: u32,
     pos: [i32; 3], // 1/16 units
@@ -262,6 +262,7 @@ struct Game {
 impl Game {
     fn new() -> Game {
         Game {
+            done: false,
             phase: Phase::Title,
             t: 0,
             pos: [-300 * 16, -260 * 16, -2700 * 16],
@@ -314,7 +315,7 @@ impl Game {
             Phase::End => {
                 self.fly(&hw::Pad { lx: 30, ..hw::Pad::default() });
                 if press & (btn::CROSS | btn::START) != 0 && self.t > 180 {
-                    *self = Game::new();
+                    self.done = true;
                 }
             }
         }
@@ -656,7 +657,7 @@ impl Game {
             l[14] = b'0' + (s % 60 / 10) as u8;
             l[15] = b'0' + (s % 10) as u8;
             f.text_c(112, &l, ink);
-            f.text_c(130, b"THE END - X TO FLY AGAIN", rgb(170, 160, 150));
+            f.text_c(130, b"THE END. THANK YOU FOR PLAYING!", rgb(170, 160, 150));
         }
         if self.phase != Phase::Fly || self.next >= STOPS.len() {
             return;
@@ -711,8 +712,8 @@ const V_WIND: usize = 1;
 const V_CHIME: usize = 2;
 const V_GULL: usize = 3;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// Play the chapter; returns when it's over.
+pub fn run() {
     hw::init();
     draw::init(640, 480);
     gte::set_screen(160, 112, 200);
@@ -727,7 +728,7 @@ pub extern "C" fn rust_main() -> ! {
     let mut buf = 0;
     let mut first = true;
     let mut flip = hw::lines();
-    loop {
+    while !game.done {
         let pad = hw::read_pad();
         game.update(&pad);
         frame.begin(buf);

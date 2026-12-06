@@ -165,9 +165,9 @@ fn log_gte_test_all() {
 #[test]
 fn cdrom_disc_swap_matches_hardware() {
     // Open the lid, close it on a disc: the INT5 and the Getstat sequence
-    // must match the console's log. Uses the Night Signal disc image.
+    // must match the console's log. Uses the Gull Rock disc image.
     let Some(tests) = host::test_assets("ps1-tests") else { return eprintln!("skipped: no test assets") };
-    let Some(cue) = host::disc("night-signal") else { return eprintln!("skipped: no demo discs (Node.js)") };
+    let Some(cue) = host::disc("gull-rock") else { return eprintln!("skipped: no demo discs (Node.js)") };
     let bin = std::fs::read(cue.with_extension("bin")).unwrap();
     let disc = || {
         let n = bin.len() as u64;

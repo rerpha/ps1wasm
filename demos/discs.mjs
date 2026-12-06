@@ -5,10 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { master as nightSignal } from './night-signal/master.mjs';
+import { master as gullRock } from './gull-rock/master.mjs';
 import { master as spindle } from './spindle/master.mjs';
 
-export const DISCS = { 'night-signal': nightSignal, spindle };
+export const DISCS = { 'gull-rock': gullRock, spindle };
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 export function masterAll(outDir) {

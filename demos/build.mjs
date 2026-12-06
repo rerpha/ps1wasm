@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DISCS } from './discs.mjs';
 
-const DEMOS = ['neon-coast', 'sound-lab', 'picture-show', 'albatross', 'descent', 'last-post', 'keepers-dream'];
+const DEMOS = ['neon-coast', 'sound-lab', 'picture-show', 'keepers-dream'];
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 const features = process.env.FEATURES ? ` --features ${process.env.FEATURES}` : '';
 execSync(`cargo build --release --workspace${features}`, { stdio: 'inherit' });

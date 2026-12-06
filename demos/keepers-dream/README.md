@@ -1,7 +1,7 @@
 # Keeper's Dream
 
 A megademo for the PlayStation, made as a showcase for ps1wasm. After the
-long night of [Night Signal](../night-signal/README.md), Ada the
+long night of [Gull Rock](../gull-rock/README.md), Ada the
 lighthouse keeper finally sleeps, and the light turns on in her dream: six
 scenes, each pushing a different part of the machine, to a score played
 on all 24 SPU voices. Every pixel, note and polygon is original (the

@@ -1,4 +1,4 @@
-//! Night Signal — a short story for the PlayStation, made for ps1wasm as a
+//! Chapter I, The Night Signal — made for ps1wasm as a
 //! showcase of the CD-ROM drive: the game boots from its own disc (ISO 9660,
 //! SYSTEM.CNF), loads its picture, sounds and script from files, and plays
 //! seven radio stations from one 8-channel interleaved XA-ADPCM stream,
@@ -8,12 +8,11 @@
 //! Runs bare metal (no BIOS calls); the station content is authored in
 //! master.mjs, which also builds the disc.
 
-#![no_std]
-#![no_main]
 
-mod cd;
 mod gfx;
 mod spu;
+
+use psx_rt::cd;
 
 use gfx::{GLASS, HORIZON, LAMP};
 use psx_rt::draw::{self, rgb, ST_ADD};
@@ -165,6 +164,9 @@ struct Game {
     /// A story message shown instead of what's on the radio: lines, frames left.
     msg: ([&'static [u8]; 2], u32),
     log_open: bool,
+    /// The trawler answered: X ends the chapter.
+    ending: bool,
+    done: bool,
     prev: u16,
     rng: Rng,
     drops: [Drop; 40],
@@ -206,6 +208,8 @@ impl Game {
             n_notes: 0,
             msg: ([&[], &[]], 0),
             log_open: false,
+            ending: false,
+            done: false,
             prev: 0,
             rng,
             drops,
@@ -253,6 +257,9 @@ impl Game {
         }
         if self.msg.1 > 0 && self.msg.1 != u32::MAX {
             self.msg.1 -= 1;
+        }
+        if self.ending && press & btn::CROSS != 0 {
+            self.done = true;
         }
         if press & btn::TRIANGLE != 0 && self.phase != Phase::Climb {
             self.log_open = !self.log_open;
@@ -371,7 +378,8 @@ impl Game {
                         self.say(b"THE ALBATROSS IS DRIFTING ONTO THE", b"REEF! PRESS X: LIGHT THE LAMP.", u32::MAX);
                     } else {
                         self.note(b"ALBATROSS HAS THE LIGHT IN SIGHT.");
-                        self.say(b"THE ALBATROSS SEES YOUR LIGHT.", b"ALL HANDS SAFE. THE END - THANKS!", 600);
+                        self.say(b"THE ALBATROSS SEES YOUR LIGHT.", b"SHE'S COMING IN. (X)", u32::MAX);
+                        self.ending = true;
                     }
                 }
             }
@@ -682,22 +690,14 @@ fn error_screen(msg: &[u8]) -> ! {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// Play the chapter; returns when it's over.
+pub fn run() {
     hw::init();
     draw::init(640, 480);
     spu::init();
     if !cd::init() {
         error_screen(b"PLEASE BOOT ME FROM MY DISC.");
     }
-    // a title card while the files load
-    draw::begin(0);
-    draw::fill(0, 0, 320, 240, 0);
-    gfx::text_c(104, b"NIGHT SIGNAL", rgb(255, 200, 120));
-    gfx::text_c(122, b"A STORY IN EIGHT CHANNELS", rgb(140, 130, 120));
-    hw::draw_sync();
-    hw::display_at(0);
-    hw::display_on(true);
     let room = unsafe { &mut *core::ptr::addr_of_mut!(ROOM) };
     let sounds = unsafe { &mut *core::ptr::addr_of_mut!(SOUNDS) };
     let script = unsafe { &mut *core::ptr::addr_of_mut!(SCRIPT) };
@@ -724,8 +724,9 @@ pub extern "C" fn rust_main() -> ! {
     let mut game = Game::new(st, n);
     game.listen();
     cd::stream(xa_lba, game.chan);
+    hw::display_on(true);
     let mut buf = 1;
-    loop {
+    while !game.done {
         let pad = hw::read_pad();
         game.update(&pad);
         game.mix();
@@ -736,4 +737,5 @@ pub extern "C" fn rust_main() -> ! {
         hw::display_at(buf * 240);
         buf ^= 1;
     }
+    cd::pause();
 }

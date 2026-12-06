@@ -1,13 +1,14 @@
-// Night Signal: masters the demo's CD image. Everything on the disc is made
-// here from scratch: seven radio stations (original music, a synthesised
-// "voice" and Morse code) encoded as one 8-channel interleaved XA-ADPCM
-// stream, SPU sound effects, the painted background, the station script,
-// and an ISO 9660 file system with SYSTEM.CNF and the program.
-//   import { master } from './night-signal/master.mjs'; master(exe) -> { bin, cue }
+// Gull Rock: masters the game's CD image. Chapter I's radio is on the disc,
+// made here from scratch: seven radio stations (original music, a
+// synthesised "voice" and Morse code) encoded as one 8-channel interleaved
+// XA-ADPCM stream, SPU sound effects, the painted keeper's room and the
+// station script (the other chapters' assets are built into the program).
+//   import { master } from './gull-rock/master.mjs'; master(exe) -> { bin, cue }
 // Run directly (node master.mjs [out.png]) to preview the background.
 
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { buildDisc } from '../shared/disc.mjs';
 
 // ------------------------------------------------------------------ helpers
 
@@ -690,146 +691,40 @@ function to15(img, W, H) {
 
 // ------------------------------------------------------------------ disc
 
-const EDC = new Uint32Array(256).map((_, i) => {
-  let e = i;
-  for (let j = 0; j < 8; j++) e = (e >>> 1) ^ (e & 1 ? 0xd8018001 : 0);
-  return e >>> 0;
-});
-const edc = (buf, from, to) => {
-  let e = 0;
-  for (let i = from; i < to; i++) e = (e >>> 8) ^ EDC[(e ^ buf[i]) & 255];
-  return e >>> 0;
-};
-const ECC_F = new Uint8Array(256), ECC_B = new Uint8Array(256);
-for (let i = 0; i < 256; i++) {
-  const j = ((i << 1) ^ (i & 0x80 ? 0x11d : 0)) & 255;
-  ECC_F[i] = j;
-  ECC_B[i ^ j] = i;
-}
-function eccBlock(s, majorCount, minorCount, majorMult, minorInc, dest) {
-  const size = majorCount * minorCount;
-  for (let major = 0; major < majorCount; major++) {
-    let index = (major >> 1) * majorMult + (major & 1), a = 0, b = 0;
-    for (let minor = 0; minor < minorCount; minor++) {
-      const t = s[0xc + index];
-      index += minorInc;
-      if (index >= size) index -= size;
-      a ^= t;
-      b ^= t;
-      a = ECC_F[a];
-    }
-    a = ECC_B[ECC_F[a] ^ b];
-    s[dest + major] = a;
-    s[dest + major + majorCount] = a ^ b;
-  }
-}
-const bcd = (v) => ((v / 10) << 4) | v % 10;
-
-/** A raw Mode 2 sector: Form 1 (2048 data bytes, EDC+ECC) or Form 2 (2324). */
-function sector(lba, sub, data) {
-  const s = new Uint8Array(2352);
-  s.fill(0xff, 1, 11);
-  const a = lba + 150;
-  s.set([bcd(Math.floor(a / 4500)), bcd(Math.floor(a / 75) % 60), bcd(a % 75), 2], 12);
-  s.set(sub, 16);
-  s.set(sub, 20);
-  s.set(data, 24);
-  if (sub[2] & 0x20) {
-    new DataView(s.buffer).setUint32(2348, edc(s, 16, 2348), true);
-  } else {
-    new DataView(s.buffer).setUint32(2072, edc(s, 16, 2072), true);
-    const hdr = s.slice(12, 16);
-    s.fill(0, 12, 16); // Mode 2 ECC treats the header as zero
-    eccBlock(s, 86, 24, 2, 86, 0x81c);
-    eccBlock(s, 52, 43, 86, 88, 0x8c8);
-    s.set(hdr, 12);
-  }
-  return s;
-}
-
-const both16 = (v) => [v & 255, v >> 8, v >> 8, v & 255];
-const both32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24, v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255];
-function dirRecord(name, lba, size, dir) {
-  const r = [0, 0, ...both32(lba), ...both32(size), 126, 1, 1, 0, 0, 0, 0, dir ? 2 : 0, 0, 0, ...both16(1), name.length, ...name];
-  if (r.length % 2) r.push(0);
-  r[0] = r.length;
-  return r;
-}
 const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
 
 /** Build the disc image around the program `exe`. */
 export function master(exe) {
-  console.log('night-signal: synthesising the stations...');
+  console.log('gull-rock: synthesising the radio stations...');
   const st = stations();
-  const room = to15(paint(), 320, 240);
   const snd = sounds();
-  const scr = script(st);
-  const cnf = ascii('BOOT = cdrom:\\PSX.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n');
-
-  const files = [['SYSTEM.CNF', cnf], ['ROOM.IMG', room], ['SOUNDS.SPU', snd.data], ['SCRIPT.DAT', scr], ['PSX.EXE', exe]];
-  let lba = 21;
-  const placed = files.map(([name, data]) => {
-    const f = { name, data, lba, size: data.length };
-    lba += Math.ceil(data.length / 2048);
-    return f;
-  });
-  const xaLba = lba, xaSectors = LOOP_SECTORS * CHANNELS + 8; // + end markers
-  placed.push({ name: 'RADIO.XA', lba: xaLba, size: xaSectors * 2048 });
-  const total = xaLba + xaSectors;
-
-  const user = new Uint8Array(xaLba * 2048); // Form 1 area
-  const root = [...dirRecord([0], 20, 2048, true), ...dirRecord([1], 20, 2048, true)];
-  // ISO 9660 wants directory records sorted by name
-  const sorted = [...placed].sort((a, b) => (a.name < b.name ? -1 : 1));
-  for (const f of sorted) root.push(...dirRecord(ascii(f.name + ';1'), f.lba, f.size, false));
-  user.set(root, 20 * 2048);
-  for (const f of placed) if (f.data) user.set(f.data, f.lba * 2048);
-  user.set([1, 0, 20, 0, 0, 0, 1, 0, 0, 0], 18 * 2048);
-  user.set([1, 0, 0, 0, 0, 20, 0, 1, 0, 0], 19 * 2048);
-  const pvd = user.subarray(16 * 2048, 17 * 2048);
-  pvd.set([1, ...ascii('CD001'), 1]);
-  pvd.fill(32, 8, 72);
-  pvd.set(ascii('PLAYSTATION'), 8);
-  pvd.set(ascii('NIGHT_SIGNAL'), 40);
-  pvd.set(both32(total), 80);
-  pvd.set(both16(1), 120);
-  pvd.set(both16(1), 124);
-  pvd.set(both16(2048), 128);
-  pvd.set(both32(10), 132);
-  pvd.set([18, 0, 0, 0], 140);
-  pvd.set([0, 0, 0, 19], 148);
-  pvd.set(dirRecord([0], 20, 2048, true).slice(0, 34), 156);
-  pvd.fill(32, 190, 813);
-  pvd[881] = 1;
-  user.set([255, ...ascii('CD001'), 1], 17 * 2048);
-
-  const bin = new Uint8Array(total * 2352);
-  for (let i = 0; i < xaLba; i++) {
-    const last = i === 20 || placed.some((f) => f.data && i === f.lba + Math.ceil(f.size / 2048) - 1);
-    const sub = [0, 0, (i === 16 ? 0x01 : 0) | (i === 17 ? 0x81 : 0) | 0x08 | (last ? 0x81 : 0), 0];
-    bin.set(sector(i, sub, user.subarray(i * 2048, i * 2048 + 2048)), i * 2352);
-  }
   // XA: channel c's k-th sector at RADIO.XA + 8k + c; Form 2, real-time audio
   const pcm = st.map((s) => toPcm(s.buf));
   const state = pcm.map(() => [0, 0]);
+  const xa = [];
   for (let k = 0; k < LOOP_SECTORS; k++) {
     for (let c = 0; c < CHANNELS; c++) {
-      const payload = new Uint8Array(2324);
-      payload.set(xaSector(pcm[c], k * 4032, state[c]));
-      const i = xaLba + k * CHANNELS + c;
-      bin.set(sector(i, [1, c, 0x64, 0x00], payload), i * 2352);
+      const data = new Uint8Array(2324);
+      data.set(xaSector(pcm[c], k * 4032, state[c]));
+      xa.push({ sub: [1, c, 0x64, 0x00], data });
     }
   }
   // end markers: data sectors the program sees as "loop now"
   for (let k = 0; k < 8; k++) {
-    const i = xaLba + LOOP_SECTORS * CHANNELS + k, d = new Uint8Array(2048);
-    d.set(ascii('NSIG-LOOP'));
-    bin.set(sector(i, [1, 0, 0x08 | (k === 7 ? 0x81 : 0), 0], d), i * 2352);
+    const data = new Uint8Array(2048);
+    data.set(ascii('NSIG-LOOP'));
+    xa.push({ sub: [1, 0, 0x08 | (k === 7 ? 0x81 : 0), 0], data });
   }
-  checkXa(pcm, bin, xaLba);
-  const cue = 'FILE "night-signal.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n';
-  console.log(`night-signal: ${total} sectors, RADIO.XA at LBA ${xaLba}`);
-  return { bin, cue };
+  const disc = buildDisc({
+    volume: 'GULL_ROCK',
+    exe,
+    files: [['ROOM.IMG', to15(paint(), 320, 240)], ['SOUNDS.SPU', snd.data], ['SCRIPT.DAT', script(st)]],
+    streams: [{ name: 'RADIO.XA', sectors: xa }],
+    binName: 'gull-rock.bin',
+  });
+  checkXa(pcm, disc.bin, disc.lba['RADIO.XA']);
+  console.log(`gull-rock: ${disc.sectors} sectors, RADIO.XA at LBA ${disc.lba['RADIO.XA']}`);
+  return { bin: disc.bin, cue: disc.cue };
 }
 
 /** Decode the stream back and check the encoder (SNR per channel). */
@@ -886,7 +781,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
   } else {
     const img = paint();
-    const out = process.argv[2] || '/tmp/night-signal-room.png';
+    const out = process.argv[2] || '/tmp/gull-rock-room.png';
     fs.writeFileSync(out, png(320, 240, (x, y, c) => clamp(Math.round(img[(y * 320 + x) * 3 + c]), 0, 255)));
     console.log(`wrote ${out}`);
   }

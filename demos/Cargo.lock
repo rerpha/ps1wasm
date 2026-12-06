@@ -3,14 +3,7 @@
 version = 4
 
 [[package]]
-name = "albatross"
-version = "0.1.0"
-dependencies = [
- "psx-rt",
-]
-
-[[package]]
-name = "descent"
+name = "gull-rock"
 version = "0.1.0"
 dependencies = [
  "psx-rt",
@@ -24,21 +17,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "last-post"
-version = "0.1.0"
-dependencies = [
- "psx-rt",
-]
-
-[[package]]
 name = "neon-coast"
-version = "0.1.0"
-dependencies = [
- "psx-rt",
-]
-
-[[package]]
-name = "night-signal"
 version = "0.1.0"
 dependencies = [
  "psx-rt",

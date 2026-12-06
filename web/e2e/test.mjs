@@ -88,15 +88,6 @@ const colours = () => page.evaluate(() => {
 await page.click('#dream-btn');
 check(await waitFor(async () => (await colours()) > 100, 20000), '"Keeper\'s Dream" draws its first scene');
 await page.click('#btn-eject');
-await page.click('#sea-btn');
-check(await waitFor(async () => (await colours()) > 15, 15000), '"Albatross (2D)" draws its title');
-await page.click('#btn-eject');
-await page.click('#dive-btn');
-check(await waitFor(async () => (await colours()) > 30, 20000), '"The Descent (3D)" draws its porthole');
-await page.click('#btn-eject');
-await page.click('#post-btn');
-check(await waitFor(async () => (await colours()) > 100, 20000), '"Last Post (3D)" draws the dawn');
-await page.click('#btn-eject');
 await page.click('#city-btn');
 check(await waitFor(async () => (await colours()) > 200, 15000), '"Neon Coast (3D)" renders the 3D city');
 await page.click('#btn-eject');
@@ -281,7 +272,7 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
   n.on('pageerror', e => errors.push('night signal: ' + e));
   await n.goto(url);
   await n.waitForSelector('#start');
-  await n.click('#ns-btn');
+  await n.click('#rock-btn');
   const room = async () => (await n.evaluate(() => {
     const c = document.querySelector('#screen');
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -289,9 +280,16 @@ check(await toastSeen(/Loaded slot 1/), 'save state survives a reload (IndexedDB
     for (let i = 0; i < d.length; i += 4 * 7) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
     return s.size;
   })) > 300;
+  // X through the title and chapter I's card to the keeper's room
   let ok = false;
-  for (let t = 0; t < 150 && !ok; t++) { await n.waitForTimeout(200); ok = await room(); }
-  check(ok, '"Night Signal (CD)" boots its disc and draws the room');
+  for (let t = 0; t < 40 && !ok; t++) {
+    await n.keyboard.down('KeyX');
+    await n.waitForTimeout(150);
+    await n.keyboard.up('KeyX');
+    await n.waitForTimeout(1350);
+    ok = await room();
+  }
+  check(ok, '"Gull Rock (CD)" boots its disc and draws the keeper\'s room');
   check(/OpenBIOS/.test(await n.textContent('#bios-status')), 'the disc demo boots through the bundled OpenBIOS');
   await n.click('#btn-eject');
   await n.click('#cd-btn');

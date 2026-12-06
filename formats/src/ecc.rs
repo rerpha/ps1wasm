@@ -74,7 +74,7 @@ pub fn ecc(s: &mut [u8; 2352], zero_header: bool) {
 mod tests {
     use super::*;
 
-    /// The Night Signal disc was mastered by demos/night-signal/master.mjs,
+    /// The fixture's sectors were mastered by demos/shared/disc.mjs,
     /// a separate implementation: its Form 1 sectors must check out.
     #[test]
     fn matches_the_demo_discs_sectors() {

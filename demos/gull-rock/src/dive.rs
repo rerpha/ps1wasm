@@ -1,4 +1,4 @@
-//! The Descent — a short 3D story for the PlayStation, made for ps1wasm.
+//! Chapter III, The Descent — a short 3D story, made for ps1wasm.
 //! The morning after the storm, Ines takes the bathysphere Petrel down
 //! below Gull Rock to find out where the pale fish came from.
 //!
@@ -9,8 +9,6 @@
 //! far colour). Plus RTPT/RTPS projection, NCLIP backface culling, AVSZ
 //! depth sorting into an ordering table, and linked-list DMA. Bare metal.
 
-#![no_std]
-#![no_main]
 
 use psx_rt::draw::{self, rgb};
 use psx_rt::gte::{self, cos, sin, Mat, SV, V3};
@@ -19,12 +17,12 @@ use psx_rt::ot::{self, Frame, ST_ADD, ST_SUB};
 use psx_rt::spu;
 
 mod assets {
-    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+    include!(concat!(env!("OUT_DIR"), "/dive_assets.rs"));
 }
 
 #[repr(C, align(4))]
 struct Aligned<T: ?Sized>(T);
-static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/sounds.bin")));
+static SOUNDS: &Aligned<[u8; assets::SOUNDS_LEN]> = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/dive_sounds.bin")));
 
 // ------------------------------------------------------------------ world
 // Units: 10 cm. y is depth (down), so the sea floor is at 6000 = 600 m.
@@ -256,6 +254,8 @@ const SNOW: usize = 70;
 const BODY: usize = 28;
 
 struct Game {
+    /// The end card was read: the chapter is over.
+    done: bool,
     phase: Phase,
     t: u32,
     yaw: i32,
@@ -291,6 +291,7 @@ impl Game {
             [d * cos(a) / 4096, 1700 + i as i32 * 140 + r(120), d * sin(a) / 4096, r(4096)]
         });
         Game {
+            done: false,
             phase: Phase::Title,
             t: 0,
             yaw: 0,
@@ -343,7 +344,7 @@ impl Game {
             }
             Phase::End => {
                 if press & (btn::CROSS | btn::START) != 0 && self.t > 120 {
-                    *self = Game::new();
+                    self.done = true;
                 }
                 return;
             }
@@ -793,7 +794,7 @@ impl Game {
                 if self.photos[3] {
                     f.text_c(122, b"NOBODY BELIEVED THE LAST ONE.", rgb(150, 230, 255));
                 }
-                f.text_c(150, b"THE END - X TO DIVE AGAIN", rgb(160, 150, 140));
+                f.text_c(150, b"X: GO ON", rgb(160, 150, 140));
             }
             return;
         }
@@ -827,8 +828,8 @@ const V_PING: usize = 2;
 const V_SHUTTER: usize = 3;
 const V_CALL: usize = 4;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_main() -> ! {
+/// Play the chapter; returns when it's over.
+pub fn run() {
     hw::init();
     draw::init(640, 480);
     gte::set_screen(160, 112, 200);
@@ -843,7 +844,7 @@ pub extern "C" fn rust_main() -> ! {
     let mut buf = 0;
     let mut first = true;
     let mut flip = hw::lines();
-    loop {
+    while !game.done {
         let pad = hw::read_pad();
         game.update(&pad);
         game.rng = game.rng.wrapping_mul(1_103_515_245).wrapping_add(12345);

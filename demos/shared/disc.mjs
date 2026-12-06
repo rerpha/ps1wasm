@@ -76,8 +76,8 @@ function dirRecord(name, lba, size, dir) {
 /**
  * Master a disc. `files`: [[NAME, bytes]] (Form 1, PSX.EXE and SYSTEM.CNF
  * are added from `exe`); `streams`: [{ name, sectors }] where `sectors` is
- * an array of 2352-byte raw sectors made by `streamSector` (XA etc.), placed
- * after the files; `audio`: CD-DA tracks as interleaved stereo Int16Arrays
+ * an array of { sub, data } (Form 1 or 2 by the submode: XA audio, markers),
+ * placed after the files; `audio`: CD-DA tracks as interleaved stereo Int16Arrays
  * (whole sectors), after the data track with the standard 2 s pregap.
  * Returns the bin, its cue sheet and each file's LBA.
  */
@@ -131,7 +131,9 @@ export function buildDisc({ volume, exe, files = [], streams = [], audio = [], b
     const sub = [0, 0, (i === 16 ? 0x01 : 0) | (i === 17 ? 0x81 : 0) | 0x08 | (last ? 0x81 : 0), 0];
     bin.set(sector(i, sub, user.subarray(i * 2048, i * 2048 + 2048)), i * 2352);
   }
-  for (const f of placed) if (f.stream) f.stream.sectors.forEach((s, k) => bin.set(s, (f.lba + k) * 2352));
+  for (const f of placed) {
+    if (f.stream) f.stream.sectors.forEach(({ sub, data }, k) => bin.set(sector(f.lba + k, sub, data), (f.lba + k) * 2352));
+  }
   // audio: little-endian 16-bit stereo, straight after the pregap
   let at = dataSectors + pregap;
   const starts = [];

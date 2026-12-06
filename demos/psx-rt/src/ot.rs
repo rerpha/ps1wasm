@@ -204,6 +204,27 @@ impl Frame {
         p[0] = m;
     }
 
+    /// Text scaled up `k` times with a shadow, for titles.
+    pub fn big_text(&mut self, x: i32, y: i32, s: &[u8], c: u32, k: i32) {
+        let (tpage, clut) = crate::draw::font_ids();
+        let m = (c >> 1) & 0x7F_7F7F;
+        let mut cx = x;
+        for &ch in s {
+            let g = crate::font::glyph(ch);
+            if g != 0 {
+                let i = g - 1;
+                let (u, v) = ((i % 16) * 8, (i / 16) * 8);
+                let uv = [(u, v), (u + 8, v), (u, v + 8), (u + 8, v + 8)];
+                // linked glyph first, so the shadow is drawn under it
+                for (d, col) in [(0, m), (k, 0x04_0404)] {
+                    let (x0, y0, w) = (cx + d, y + d, 8 * k);
+                    self.tquad(0, [xy(x0, y0), xy(x0 + w, y0), xy(x0, y0 + w), xy(x0 + w, y0 + w)], [col; 4], uv, clut, tpage, false);
+                }
+            }
+            cx += 8 * k;
+        }
+    }
+
     /// Text centred on the screen.
     pub fn text_c(&mut self, y: i32, s: &[u8], c: u32) {
         self.text(160 - 4 * s.len() as i32, y, s, c);
