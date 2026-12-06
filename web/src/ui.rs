@@ -193,7 +193,10 @@ fn start_card(app: &Shared) {
         }
     });
     for &(id, files, how) in DEMOS {
-        on_app_async(app, id, "click", move |app| run_demo(app, files, how));
+        // a page from another build may lack the button: no reason to fail
+        if document().get_element_by_id(id).is_some() {
+            on_app_async(app, id, "click", move |app| run_demo(app, files, how));
+        }
     }
     on_app_async(app, "continue-btn", "click", |app| async move {
         let Some(db) = app.borrow().db.clone() else { return };

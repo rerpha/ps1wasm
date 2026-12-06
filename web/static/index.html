@@ -388,6 +388,17 @@
 <div id="toasts"></div>
 
 <!-- The only JavaScript: browsers need a module loader to instantiate WebAssembly. -->
-<script type="module">import init from './pkg/ps1wasm_web.js'; init();</script>
+<script type="module">
+  // the program's file names change with each build: a page cached from an
+  // older build can't find its program, so fetch the page again (once)
+  import('./pkg/ps1wasm_web.js').then((m) => m.default()).then(() => sessionStorage.removeItem('psx-reloaded')).catch((e) => {
+    if (!sessionStorage.getItem('psx-reloaded')) {
+      sessionStorage.setItem('psx-reloaded', '1');
+      location.reload();
+    } else {
+      console.error(e);
+    }
+  });
+</script>
 </body>
 </html>
