@@ -179,6 +179,7 @@ pub struct Game {
     tod: i32, // hours * 256
     cam_mode: u32,
     cam_yaw: i32,
+    cam_dist: i32,
     shake: i32,
     cash: i32,
     heat: i32, // 0..5
@@ -240,6 +241,7 @@ impl Game {
             tod: 18 * 256,
             cam_mode: 0,
             cam_yaw: 0,
+            cam_dist: 0,
             shake: 0,
             cash: 250,
             heat: 0,
@@ -908,11 +910,20 @@ impl Game {
             _ => (-60, 60, 30),
         };
         let yaw = if self.cam_mode == 2 { p.yaw } else { self.cam_yaw };
-        // pull the chase camera in front of walls it would end up inside
-        let mut dist = dist;
-        while dist > 120 && world::collide(p.wx() - ((math::sin(yaw) * dist) >> 12), p.wz() - ((math::cos(yaw) * dist) >> 12), 30).2 && height < 400 {
-            dist -= 60;
+        // pull the chase camera in front of walls it would end up inside,
+        // smoothly: quick to come in, slow to go back out
+        let mut want = dist;
+        while want > 120 && world::collide(p.wx() - ((math::sin(yaw) * want) >> 12), p.wz() - ((math::cos(yaw) * want) >> 12), 30).2 && height < 400 {
+            want -= 30;
         }
+        if self.cam_mode != 0 || self.cam_dist == 0 {
+            self.cam_dist = want;
+        } else if want < self.cam_dist {
+            self.cam_dist -= ((self.cam_dist - want) / 2).max(1);
+        } else {
+            self.cam_dist += (want - self.cam_dist + 7) / 8;
+        }
+        let dist = if self.cam_mode == 0 { self.cam_dist } else { dist };
         let mut pos = [p.wx() - ((math::sin(yaw) * dist) >> 12), -height, p.wz() - ((math::cos(yaw) * dist) >> 12)];
         if self.shake > 0 {
             let s = self.shake;

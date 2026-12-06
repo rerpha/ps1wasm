@@ -125,30 +125,39 @@ pub fn drive(c: &mut Car, inp: &Input, tune: Tune) -> i32 {
     impact
 }
 
-/// Move by velocity with collision; returns impact speed if something was hit.
+/// Move by velocity with collision; returns the impact speed (into the
+/// wall) if something was hit. Along the wall the car keeps sliding.
 fn integrate(c: &mut Car, r: i32) -> i32 {
     let (nx, nz) = (c.x + c.vx, c.z + c.vz);
     let (cx, cz, hit) = world::collide(nx / FX, nz / FX, r);
-    if hit {
-        let impact = math::len2(c.vx / 16, c.vz / 16) * 16;
-        // keep the part of the motion that wasn't blocked, bounce a little
-        let (bx, bz) = (cx * FX - nx, cz * FX - nz);
-        c.x = cx * FX;
-        c.z = cz * FX;
-        if bx != 0 {
-            c.vx = -c.vx / 4;
-        }
-        if bz != 0 {
-            c.vz = -c.vz / 4;
-        }
-        c.vx = c.vx * 3 / 4;
-        c.vz = c.vz * 3 / 4;
-        impact
-    } else {
+    if !hit {
         c.x = nx;
         c.z = nz;
-        0
+        return 0;
     }
+    // the wall's normal: the way the collision pushed us (whole units, so
+    // add it on and keep the fraction)
+    let (px, pz) = (cx - nx / FX, cz - nz / FX);
+    c.x = nx + px * FX;
+    c.z = nz + pz * FX;
+    let len = math::len2(px, pz);
+    if len == 0 {
+        return 0;
+    }
+    let (ux, uz) = (px * 4096 / len, pz * 4096 / len);
+    let vn = (c.vx * ux + c.vz * uz) >> 12; // < 0: moving into the wall
+    if vn >= 0 {
+        return 0;
+    }
+    // take out the motion into the wall with a little bounce, keep most of
+    // the motion along it (scraping costs a bit of speed)
+    let j = -vn * 5 / 4;
+    c.vx += (ux * j) >> 12;
+    c.vz += (uz * j) >> 12;
+    let scrape = 248 - (-vn * 64 / (46 * FX)).min(64);
+    c.vx = (c.vx * scrape) >> 8;
+    c.vz = (c.vz * scrape) >> 8;
+    -vn
 }
 
 // ---------------------------------------------------------------- traffic

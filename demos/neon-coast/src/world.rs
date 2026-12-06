@@ -165,13 +165,28 @@ pub fn collide(mut x: i32, mut z: i32, r: i32) -> (i32, i32, bool) {
     }
     if let Some(b) = block(i, j) {
         for bl in &b.b[..b.nb as usize] {
-            let (x0, z0, x1, z1) = (bl.x0 as i32 - r, bl.z0 as i32 - r, bl.x1 as i32 + r, bl.z1 as i32 + r);
-            if lx > x0 && lx < x1 && lz > z0 && lz < z1 {
-                // push out along the smallest overlap
+            // circle against the box: its corners are round, so the car
+            // slides round them instead of catching
+            let (x0, z0, x1, z1) = (bl.x0 as i32, bl.z0 as i32, bl.x1 as i32, bl.z1 as i32);
+            if lx <= x0 - r || lx >= x1 + r || lz <= z0 - r || lz >= z1 + r {
+                continue;
+            }
+            let (cx, cz) = (lx.clamp(x0, x1), lz.clamp(z0, z1));
+            let (dx, dz) = (lx - cx, lz - cz);
+            if dx == 0 && dz == 0 {
+                // the centre is inside: out along the smallest overlap
                 let d = [lx - x0, x1 - lx, lz - z0, z1 - lz];
                 let m = *d.iter().min().unwrap();
-                if m == d[0] { lx = x0 } else if m == d[1] { lx = x1 } else if m == d[2] { lz = z0 } else { lz = z1 }
+                if m == d[0] { lx = x0 - r } else if m == d[1] { lx = x1 + r } else if m == d[2] { lz = z0 - r } else { lz = z1 + r }
                 hit = true;
+            } else {
+                let d = math::len2(dx, dz);
+                if d < r {
+                    let d = d.max(1);
+                    lx = cx + dx * r / d;
+                    lz = cz + dz * r / d;
+                    hit = true;
+                }
             }
         }
         for &(px, pz) in &b.palms[..b.np as usize] {
