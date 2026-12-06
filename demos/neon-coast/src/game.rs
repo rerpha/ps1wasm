@@ -10,12 +10,14 @@ use psx_rt::hw::{btn, Pad};
 use crate::math::{self, lerp_rgb, rgb, scale_rgb, Rng};
 use crate::audio::{self, Audio};
 use crate::radio::{self, STATIONS};
+use crate::person::{self, Person};
 use crate::save;
 use crate::sky;
 use crate::world::{self, View, CELL, LAND_MAX, LAND_MIN, N};
 
 const CIVS: usize = 14;
 const COPS: usize = 4;
+const PEDS: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -219,6 +221,14 @@ pub struct Game {
     card: Option<Option<save::Save>>,
     title_sel: usize,
     audio: Audio,
+    /// Out of the car: Milo on foot, and the people on the sidewalks.
+    on_foot: bool,
+    me: Person,
+    peds: [Person; PEDS],
+    /// The paint of the car being driven (before damage).
+    car_color: u32,
+    post: (&'static [u8], &'static [u8]),
+    post_t: i32,
     /// The station/song caption's time left, and the song last announced.
     radio_popup: i32,
     song_seen: (usize, u32),
@@ -280,6 +290,12 @@ impl Game {
             card: save::load(),
             title_sel: 0,
             audio: Audio::new(),
+            on_foot: false,
+            me: Person::empty(),
+            peds: [Person::empty(); PEDS],
+            car_color: rgb(255, 60, 150),
+            post: (b"", b""),
+            post_t: 0,
             radio_popup: 0,
             song_seen: (0, 0),
             cash_seen: 250,
@@ -301,6 +317,8 @@ impl Game {
     }
 
     fn reset_player(&mut self) {
+        self.on_foot = false;
+        self.me.active = false;
         let c = &mut self.player;
         c.x = (5 * CELL + 64) * FX;
         c.z = (4 * CELL + 300) * FX;
@@ -332,10 +350,119 @@ impl Game {
         }
     }
 
+    /// Where Milo is: in the car or on foot.
+    fn pos(&self) -> (i32, i32) {
+        if self.on_foot { (self.me.wx(), self.me.wz()) } else { (self.player.wx(), self.player.wz()) }
+    }
+
+    /// Out of the car, onto the driver's side.
+    fn get_out(&mut self) {
+        let c = &self.player;
+        let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
+        // the driver's side is the left
+        let (x, z) = (c.wx() - (co * 64 >> 12), c.wz() + (s * 64 >> 12));
+        let (x, z, _) = world::collide(x, z, 14);
+        self.me = Person::player(x * FX, z * FX, c.yaw);
+        self.on_foot = true;
+    }
+
+    /// The car Milo could get into: None (the player's own), Some(k), or
+    /// no car near (Err).
+    fn car_near(&self) -> Result<Option<usize>, ()> {
+        let (px, pz) = self.pos();
+        let near = |c: &Car| c.active && math::len2(c.wx() - px, c.wz() - pz) < 120;
+        if near(&self.player) {
+            return Ok(None);
+        }
+        (0..CIVS + COPS).find(|&k| near(&self.cars[k])).map(Some).ok_or(())
+    }
+
+    /// Into the car nearby: his own, or anyone's (the driver runs, and the
+    /// police take an interest if they saw it).
+    fn get_in(&mut self) {
+        let Ok(which) = self.car_near() else { return };
+        if let Some(k) = which {
+            let was = self.cars[k].kind;
+            let cop = self.cars[k].cop_look && was == Kind::Police;
+            let mut stolen = self.cars[k];
+            let mut left = self.player;
+            left.kind = Kind::Parked;
+            left.vx = 0;
+            left.vz = 0;
+            stolen.kind = Kind::Player;
+            stolen.wait = 0;
+            self.cars[k] = left;
+            self.player = stolen;
+            self.car_color = stolen.color;
+            self.hp = 100;
+            if was == Kind::Civilian || was == Kind::Police {
+                // the driver gets out and runs
+                let slot = (0..PEDS).find(|&i| !self.peds[i].active).unwrap_or((self.frame as usize) % PEDS);
+                person::eject(&mut self.peds[slot], &mut self.rng, stolen.x - (math::cos(stolen.yaw) * 70 >> 12) * FX, stolen.z + (math::sin(stolen.yaw) * 70 >> 12) * FX);
+            }
+            if cop {
+                self.add_heat(2);
+                self.feed(b"@NEONCOAST_SCANNER", b"POLICE CRUISER STOLEN DOWNTOWN.");
+            } else if was == Kind::Civilian {
+                if self.cop_near(1500) {
+                    self.add_heat(1);
+                }
+                self.views += 400;
+                self.feed(b"@ROLLERGIRL_77", b"SOMEONE JUST TOOK MY UNCLE'S CAR");
+            }
+        }
+        self.on_foot = false;
+        self.me.active = false;
+    }
+
+    fn cop_near(&self, r: i32) -> bool {
+        let (px, pz) = self.pos();
+        self.cars[CIVS..CIVS + COPS].iter().any(|c| c.active && c.kind == Kind::Police && math::len2((c.wx() - px) / 4, (c.wz() - pz) / 4) * 4 < r)
+    }
+
+    /// A post on the social feed (the HUD shows it for a while).
+    fn feed(&mut self, who: &'static [u8], what: &'static [u8]) {
+        self.post = (who, what);
+        self.post_t = 30 * 5;
+    }
+
+    /// The pedestrians: walking, fleeing, getting run over.
+    fn update_peds(&mut self) {
+        let p = self.pos();
+        let danger = if self.on_foot { None } else { Some(self.player) };
+        for k in 0..PEDS {
+            let ped = &mut self.peds[k];
+            if !ped.active || math::len2((ped.wx() - p.0) / 4, (ped.wz() - p.1) / 4) * 4 > 2800 {
+                person::spawn(ped, &mut self.rng, p);
+                continue;
+            }
+            if person::step(ped, danger.as_ref()) == person::Event::Hit {
+                self.audio.crash(4);
+                self.shake = 4;
+                self.views += 300;
+                if self.cop_near(2000) {
+                    self.add_heat(1);
+                }
+                const POSTS: [&[u8]; 3] = [b"PINK CAR HIT A GUY ON 5TH. HE'S OK", b"WHO TAUGHT THIS DRIVER??", b"NEON COAST DRIVERS SMH"];
+                let what = POSTS[(self.frame % 3) as usize];
+                self.feed(b"@SUNNY_SIDE_SAL", what);
+            }
+        }
+        // Milo on foot, knocked over by traffic
+        if self.on_foot {
+            for c in self.cars.iter() {
+                if c.active && c.kind != Kind::Parked && math::len2(c.wx() - self.me.wx(), c.wz() - self.me.wz()) < 60 && math::len2(c.vx / 16, c.vz / 16) * 16 > 4 * FX {
+                    person::knock(&mut self.me, c);
+                    self.shake = 6;
+                }
+            }
+        }
+    }
+
     /// The engine, tyres, sirens, horn and the cash chime; the radio's
     /// captions, and the music ducking under the dialogue.
     fn sound(&mut self, pad: &Pad, throttle: bool, slide: i32) {
-        let (px, pz) = (self.player.wx(), self.player.wz());
+        let (px, pz) = self.pos();
         let mut siren = None;
         for c in &self.cars[CIVS..CIVS + COPS] {
             if c.active {
@@ -348,7 +475,8 @@ impl Game {
             }
         }
         let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
-        self.audio.update(&audio::Scene { kmh: kmh.max(1), throttle, slide, siren, heat: self.heat, horn: pad.buttons & btn::L2 != 0 });
+        let kmh = if self.on_foot { 0 } else { kmh.max(1) };
+        self.audio.update(&audio::Scene { kmh, throttle, slide, siren, heat: self.heat, horn: pad.buttons & btn::L2 != 0 && !self.on_foot });
         if self.cash > self.cash_seen {
             self.audio.chime();
         }
@@ -378,7 +506,7 @@ impl Game {
 
     /// The paint goes from pink towards grey scrap with the damage.
     fn paint(&mut self) {
-        self.player.color = lerp_rgb(rgb(70, 60, 70), rgb(255, 60, 150), self.hp.clamp(0, 100) * 256 / 100);
+        self.player.color = lerp_rgb(rgb(70, 60, 70), self.car_color, self.hp.clamp(0, 100) * 256 / 100);
     }
 
     /// Busted or wrecked: pay up, the cops call off, and the mission (or a
@@ -419,7 +547,7 @@ impl Game {
         let d = math::len2((gx - self.player.wx()) / 4, (gz - self.player.wz()) / 4) * 4;
         if d > 400 {
             self.garage_armed = true;
-        } else if d < 180 && self.garage_armed && self.player.fwd_speed().abs() < 2 * FX && self.next_at == 0 {
+        } else if d < 180 && self.garage_armed && !self.on_foot && self.player.fwd_speed().abs() < 2 * FX && self.next_at == 0 {
             self.garage_armed = false;
             self.mode = Mode::Garage;
             self.sel = 0;
@@ -529,7 +657,7 @@ impl Game {
 
     /// A random intersection at least `min` blocks from the player.
     fn random_node(&mut self, min: i32) -> (i32, i32) {
-        let (px, pz) = (self.player.wx() / CELL, self.player.wz() / CELL);
+        let (px, pz) = (self.pos().0 / CELL, self.pos().1 / CELL);
         for _ in 0..30 {
             let n = (self.rng.range(N as u32 + 1) as i32, self.rng.range(N as u32 + 1) as i32);
             if (n.0 - px).abs() + (n.1 - pz).abs() >= min {
@@ -618,8 +746,15 @@ impl Game {
                 }
             }
         }
-        if pressed & (btn::R2 | btn::TRIANGLE) != 0 {
+        if pressed & btn::R2 != 0 {
             self.cam_mode = (self.cam_mode + 1) % 3;
+        }
+        if pressed & btn::TRIANGLE != 0 {
+            if self.on_foot {
+                self.get_in();
+            } else if self.player.fwd_speed().abs() < 6 * FX {
+                self.get_out();
+            }
         }
         // the radio: L1/R1 through the stations and off
         if pressed & (btn::L1 | btn::R1) != 0 {
@@ -649,14 +784,22 @@ impl Game {
                 inp.steer = (pad.lx * 2).clamp(-256, 256);
             }
         }
+        if self.on_foot {
+            let fwd = if pad.buttons & (btn::UP | btn::CROSS) != 0 { 256 } else if pad.buttons & btn::DOWN != 0 { -128 } else { (-pad.ly * 2).clamp(-256, 256) };
+            let turn = if pad.lx != 0 { (pad.lx * 2).clamp(-256, 256) } else { inp.steer };
+            person::walk(&mut self.me, fwd, turn, pad.buttons & btn::CROSS != 0, &self.cars);
+            inp = Input { throttle: 0, brake: 0, steer: 0, handbrake: true };
+        }
         let tune = car::Tune { engine: self.up[0] as i32, tyres: self.up[1] as i32 };
         let impact = car::drive(&mut self.player, &inp, tune);
-        if impact > 12 * FX {
-            self.shake = (impact / FX).min(20);
-        }
-        self.damage(impact);
-        if impact > 6 * FX {
-            self.audio.crash(impact / FX);
+        if !self.on_foot {
+            if impact > 12 * FX {
+                self.shake = (impact / FX).min(20);
+            }
+            self.damage(impact);
+            if impact > 6 * FX {
+                self.audio.crash(impact / FX);
+            }
         }
 
         self.update_traffic();
@@ -670,7 +813,7 @@ impl Game {
             }
             let hit = car::bump(&mut self.player, &mut self.cars[k]);
             if hit > 0 {
-                let strong = hit > 10 * FX;
+                let strong = hit > 10 * FX && !self.on_foot;
                 if strong {
                     self.shake = (hit / FX).min(16);
                     self.damage(hit);
@@ -704,6 +847,7 @@ impl Game {
             }
         }
 
+        self.update_peds();
         self.update_heat();
         if self.hp <= 0 {
             self.fail(b"WRECKED", (ROSA, b"THE CAR'S SCRAP. DOC TOWED IT", b"BACK FOR $500. WE GO AGAIN."), 500);
@@ -735,19 +879,20 @@ impl Game {
         }
         // views: people film drifts and chases
         let lateral = ((self.player.vx * math::cos(self.player.yaw) - self.player.vz * math::sin(self.player.yaw)) >> 12).abs();
-        if lateral > 3 * FX && self.player.fwd_speed().abs() > 6 * FX {
+        if lateral > 3 * FX && self.player.fwd_speed().abs() > 6 * FX && !self.on_foot {
             self.views += 13 + self.views / 400;
         }
         if self.heat > 0 {
             self.views += 2 * self.heat as u32;
         }
-        self.sound(pad, inp.throttle > 0, lateral / FX);
+        self.sound(pad, inp.throttle > 0 && !self.on_foot, if self.on_foot { 0 } else { lateral / FX });
+        self.post_t = (self.post_t - 1).max(0);
         self.big_timer = (self.big_timer - 1).max(0);
         self.shake = (self.shake - 1).max(0);
     }
 
     fn update_traffic(&mut self) {
-        let p = (self.player.wx(), self.player.wz());
+        let p = self.pos();
         for k in 0..CIVS {
             car::traffic_step(&mut self.cars, k, &mut self.rng, p);
             // recycle cars that are far away
@@ -774,7 +919,7 @@ impl Game {
     }
 
     fn update_heat(&mut self) {
-        let p = (self.player.wx(), self.player.wz());
+        let p = self.pos();
         let wanted_cops = [0, 1, 2, 2, 3, 4][self.heat as usize];
         let mut active = 0;
         let mut close = false;
@@ -805,7 +950,7 @@ impl Game {
             }
         }
         // busted: boxed in by a cop while (nearly) stopped
-        if self.heat > 0 && touching && self.player.fwd_speed().abs() < 3 * FX {
+        if self.heat > 0 && touching && (self.on_foot || self.player.fwd_speed().abs() < 3 * FX) {
             self.busted_timer += 1;
             if self.busted_timer > 60 {
                 self.busted_timer = 0;
@@ -835,7 +980,7 @@ impl Game {
         if self.story < STORY.len() {
             return self.update_mission();
         }
-        let (px, pz) = (self.player.wx(), self.player.wz());
+        let (px, pz) = self.pos();
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
         match self.job {
             Job::Pickup => {
@@ -890,7 +1035,7 @@ impl Game {
             return; // between steps
         }
         let m = &STORY[self.story];
-        let (px, pz) = (self.player.wx(), self.player.wz());
+        let (px, pz) = self.pos();
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
         match self.job {
             Job::Pickup => {
@@ -952,8 +1097,8 @@ impl Game {
     // ------------------------------------------------------------ camera
 
     fn camera(&mut self) {
-        let v = &mut self.view;
         if self.mode == Mode::Title || self.mode == Mode::Ending {
+            let v = &mut self.view;
             // slow orbit around downtown
             let a = (self.frame as i32 * 3) & 4095;
             let c = N * CELL / 2;
@@ -962,36 +1107,38 @@ impl Game {
             v.set_camera(pos, a, 230);
             return;
         }
-        let p = &self.player;
-        let d = math::angle_diff(p.yaw, self.cam_yaw);
-        self.cam_yaw = (self.cam_yaw + d / 6) & 4095;
-        let (dist, height, pitch) = match self.cam_mode {
-            0 => (430, 170, 150),
-            1 => (900, 520, 330),
+        let ((wx, wz), pyaw) = (self.pos(), if self.on_foot { self.me.yaw } else { self.player.yaw });
+        let d = math::angle_diff(pyaw, self.cam_yaw);
+        self.cam_yaw = (self.cam_yaw + d / if self.on_foot { 8 } else { 6 }) & 4095;
+        let (dist, height, pitch) = match (self.on_foot, self.cam_mode) {
+            (true, 1) => (520, 300, 300),
+            (true, _) => (240, 120, 130),
+            (false, 0) => (430, 170, 150),
+            (false, 1) => (900, 520, 330),
             _ => (-60, 60, 30),
         };
-        let yaw = if self.cam_mode == 2 { p.yaw } else { self.cam_yaw };
+        let yaw = if self.cam_mode == 2 && !self.on_foot { pyaw } else { self.cam_yaw };
         // pull the chase camera in front of walls it would end up inside,
         // smoothly: quick to come in, slow to go back out
         let mut want = dist;
-        while want > 120 && world::collide(p.wx() - ((math::sin(yaw) * want) >> 12), p.wz() - ((math::cos(yaw) * want) >> 12), 30).2 && height < 400 {
+        while want > 120 && world::collide(wx - ((math::sin(yaw) * want) >> 12), wz - ((math::cos(yaw) * want) >> 12), 30).2 && height < 400 {
             want -= 30;
         }
-        if self.cam_mode != 0 || self.cam_dist == 0 {
+        if (self.cam_mode != 0 && !self.on_foot) || self.cam_dist == 0 {
             self.cam_dist = want;
         } else if want < self.cam_dist {
             self.cam_dist -= ((self.cam_dist - want) / 2).max(1);
         } else {
             self.cam_dist += (want - self.cam_dist + 7) / 8;
         }
-        let dist = if self.cam_mode == 0 { self.cam_dist } else { dist };
-        let mut pos = [p.wx() - ((math::sin(yaw) * dist) >> 12), -height, p.wz() - ((math::cos(yaw) * dist) >> 12)];
+        let dist = if self.cam_mode == 0 || self.on_foot { self.cam_dist } else { dist };
+        let mut pos = [wx - ((math::sin(yaw) * dist) >> 12), -height, wz - ((math::cos(yaw) * dist) >> 12)];
         if self.shake > 0 {
             let s = self.shake;
             pos[0] += ((self.frame * 7919) % 7) as i32 * s / 4 - s;
             pos[1] += ((self.frame * 104_729) % 5) as i32 * s / 4 - s / 2;
         }
-        v.set_camera(pos, yaw, pitch);
+        self.view.set_camera(pos, yaw, pitch);
     }
 
     // ------------------------------------------------------------ render
@@ -1011,6 +1158,12 @@ impl Game {
             if c.active {
                 car::draw(v, f, c);
             }
+        }
+        for p in self.peds.iter() {
+            person::draw(v, f, p);
+        }
+        if self.on_foot && self.mode != Mode::Title {
+            person::draw(v, f, &self.me);
         }
         if self.mode == Mode::Ending {
             car::draw(v, f, &self.player);
@@ -1093,9 +1246,19 @@ impl Game {
             f.text(10, 66, &buf[..n], rgb(255, 255, 0));
         }
         // speed
-        let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
-        let n = fmt_num(&mut buf, b"", kmh as u32, 1, b" KM/H");
-        f.text(10, 222, &buf[..n], rgb(255, 255, 255));
+        if !self.on_foot {
+            let kmh = self.player.fwd_speed().abs() * 13 / (4 * FX);
+            let n = fmt_num(&mut buf, b"", kmh as u32, 1, b" KM/H");
+            f.text(10, 222, &buf[..n], rgb(255, 255, 255));
+        } else if let Ok(which) = self.car_near() {
+            let s: &[u8] = if which.is_none() { b"TRIANGLE  GET IN" } else { b"TRIANGLE  STEAL IT" };
+            f.text(160 - 4 * s.len() as i32, 150, s, rgb(255, 255, 255));
+        }
+        // the social feed: what the city is posting about you
+        if self.post_t > 0 && self.mode != Mode::Garage {
+            f.text(16, 156, self.post.0, rgb(120, 200, 255));
+            f.text(16, 167, self.post.1, rgb(255, 255, 255));
+        }
         // clock
         let (hh, mm) = (self.tod / 256, (self.tod % 256) * 60 / 256);
         let mut clk = [b'0'; 5];
@@ -1109,7 +1272,7 @@ impl Game {
         }
         // job info (not over the garage's menu)
         let shop = self.mode == Mode::Garage;
-        let (px, pz) = (self.player.wx(), self.player.wz());
+        let (px, pz) = self.pos();
         let d = math::len2((self.marker.0 - px) / 4, (self.marker.1 - pz) / 4) * 4;
         let n = fmt_num(&mut buf, b"", (d * 3 / 100) as u32, 1, b"M");
         let w = (self.place.len() + 1 + n) as i32 * 8;
@@ -1185,6 +1348,9 @@ impl Game {
             self.garage_hud(f);
         }
         // panels below the text
+        if self.post_t > 0 && !shop {
+            f.rect_st(0, 10, 153, 8 * self.post.0.len().max(self.post.1.len()) as i32 + 12, 26, rgb(10, 30, 50), ST_HALF);
+        }
         if self.msg_timer > 0 {
             f.rect_st(0, 8, 182, 304, 28, rgb(30, 10, 40), ST_HALF);
         }
@@ -1199,7 +1365,7 @@ impl Game {
     }
 
     fn arrow(&self, f: &mut Frame) {
-        let (px, pz) = (self.player.wx(), self.player.wz());
+        let (px, pz) = self.pos();
         let (dx, dz) = (self.marker.0 - px, self.marker.1 - pz);
         let a = math::atan2(dx, dz) - self.view.yaw;
         let (s, c) = (math::sin(a), math::cos(a));
@@ -1219,8 +1385,9 @@ impl Game {
         let span = LAND_MAX - LAND_MIN;
         let to = |x: i32, z: i32| (mx + (x - LAND_MIN) * size / span, my + (LAND_MAX - z) * size / span);
         // player (triangle pointing along heading)
-        let (px, py) = to(self.player.wx(), self.player.wz());
-        let (s, c) = (math::sin(self.player.yaw), math::cos(self.player.yaw));
+        let (px, py) = to(self.pos().0, self.pos().1);
+        let yaw = if self.on_foot { self.me.yaw } else { self.player.yaw };
+        let (s, c) = (math::sin(yaw), math::cos(yaw));
         let p = |fw: i32, rt: i32| gfx::xy(px + ((s * fw + c * rt) >> 12), py - ((c * fw - s * rt) >> 12));
         f.gtri(0, [p(5, 0), p(-3, 3), p(-3, -3)], [rgb(255, 255, 255); 3], None);
         // marker
@@ -1288,6 +1455,7 @@ impl Game {
                 }
             }
         }
+        f.text(28, 175, b"TRIANGLE GET IN/OUT, STEAL CARS", rgb(220, 220, 220));
         f.text(28, 186, b"X/UP GAS  SQUARE/DOWN BRAKE", rgb(220, 220, 220));
         f.text(28, 197, b"O HANDBRAKE  L1/R1 RADIO  L2 HORN", rgb(220, 220, 220));
         f.text(28, 208, b"SELECT FAST-FORWARD TIME", rgb(220, 220, 220));

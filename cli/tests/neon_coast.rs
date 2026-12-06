@@ -219,3 +219,48 @@ fn the_radio_plays_and_retunes() {
     assert_ne!(p.bus.spu.voices[16].phase, ps1wasm_core::spu::Phase::Off, "the engine sound");
     assert!(p.bus.spu.voices[16].vol_l.raw > 0, "and it is audible");
 }
+
+const TRIANGLE: u16 = 1 << 12;
+
+#[test]
+fn milo_gets_out_and_back_in() {
+    let mut p = boot();
+    start(&mut p, START);
+    frames(&mut p, 30);
+    let engine = |p: &Psx| p.bus.spu.voices[16].vol_l.raw;
+    assert!(engine(&p) > 0, "the engine idles");
+    start(&mut p, TRIANGLE); // out
+    assert_eq!(engine(&p), 0, "on foot: no engine");
+    start(&mut p, TRIANGLE); // back in (the car is beside him)
+    assert!(engine(&p) > 0, "driving again");
+}
+
+/// Random play for a few minutes of game time: the game must keep running
+/// (a panic in the bare-metal program would freeze the picture).
+#[test]
+fn survives_random_play() {
+    let mut p = boot();
+    let mut seed = 0x1234_5678u32;
+    let mut last = screen(&p).1;
+    let mut still = 0;
+    for step in 0..400 {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        // mostly driving forwards, with everything else mixed in
+        let mut mask = (seed & 0xFFFF) as u16 & !(1 << 3); // no pause
+        if step % 3 != 0 {
+            mask |= CROSS;
+        }
+        p.set_buttons(0, mask);
+        frames(&mut p, 12);
+        let now = screen(&p).1;
+        if now == last {
+            still += 1;
+        } else {
+            still = 0;
+        }
+        assert!(still < 30, "the picture froze at step {}", step);
+        last = now;
+    }
+}

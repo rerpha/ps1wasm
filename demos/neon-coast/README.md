@@ -23,6 +23,10 @@ Then keep driving: Rosa's cousin has deliveries.
   tyres and armour. The police don't get faster.
 - **Views**: the city films your drifts and chases; at 10K, 100K, 1M and
   10M views a sponsor pays.
+- **On foot**: get out anywhere, walk or run, and take any car: civilians
+  run off, a stolen police car keeps its lights (and brings the heat).
+  Pedestrians walk the sidewalks, scatter from fast cars and get knocked
+  flat; the city posts about it all on its social feed.
 - **Radio**: three stations of original music sequenced on the SPU from a
   timer interrupt: NEON 99.1 (synthwave), CALIENTE 104 (reggaeton) and
   GATOR COUNTRY 88.3 (swamp rock), two songs each, keeping time even when
@@ -59,7 +63,9 @@ original. It runs bare metal: no BIOS calls, no SDK.
 | ○ | handbrake (drift) |
 | L1 / R1 | radio station |
 | L2 | horn |
-| R2 / △ | change camera |
+| R2 | change camera |
+| △ | get out; get in (any car: the driver runs, the police notice) |
+| on foot: ▲ / ✕ (run), ◀ ▶ | walk, turn |
 | ▲ / ▼, ✕ | garage menu: choose, buy (△ leaves) |
 | Select (hold) | fast-forward the time of day |
 | Start | start, pause |

@@ -19,6 +19,7 @@ mod game;
 mod gfx;
 mod gte;
 mod math;
+mod person;
 mod radio;
 mod save;
 mod sounds {

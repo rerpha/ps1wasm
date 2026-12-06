@@ -13,6 +13,8 @@ pub enum Kind {
     Player,
     Civilian,
     Police,
+    /// Left at the kerb (the player's last car): sits there, collides.
+    Parked,
 }
 
 #[derive(Clone, Copy)]
@@ -34,11 +36,13 @@ pub struct Car {
     pub wait: i32,
     pub came: (i32, i32),
     pub stuck: i32,
+    /// Police livery and lights (also on a stolen police car).
+    pub cop_look: bool,
 }
 
 impl Car {
     pub const fn empty() -> Car {
-        Car { kind: Kind::Civilian, x: 0, z: 0, vx: 0, vz: 0, yaw: 0, draw_yaw: 0, color: 0, active: false, dir: 0, node: (0, 0), next_dir: 0, speed: 0, wait: 0, came: (0, 0), stuck: 0 }
+        Car { kind: Kind::Civilian, x: 0, z: 0, vx: 0, vz: 0, yaw: 0, draw_yaw: 0, color: 0, active: false, dir: 0, node: (0, 0), next_dir: 0, speed: 0, wait: 0, came: (0, 0), stuck: 0, cop_look: false }
     }
     pub fn wx(&self) -> i32 {
         self.x / FX
@@ -293,6 +297,7 @@ pub fn spawn_police(c: &mut Car, near: (i32, i32), rng: &mut Rng) {
     }
     *c = Car::empty();
     c.kind = Kind::Police;
+    c.cop_look = true;
     c.active = true;
     c.x = node.0 * CELL * FX;
     c.z = node.1 * CELL * FX;
@@ -414,12 +419,12 @@ pub fn bump(a: &mut Car, b: &mut Car) -> i32 {
 
 // ---------------------------------------------------------------- drawing
 
-struct BoxPart {
-    min: [i32; 3],
-    max: [i32; 3],
-    side: u32,
-    top: u32,
-    lod: bool, // drawn at distance too
+pub struct BoxPart {
+    pub min: [i32; 3],
+    pub max: [i32; 3],
+    pub side: u32,
+    pub top: u32,
+    pub lod: bool, // drawn at distance too
 }
 
 fn parts(c: &Car, t: u32) -> ([BoxPart; 11], usize) {
@@ -427,8 +432,8 @@ fn parts(c: &Car, t: u32) -> ([BoxPart; 11], usize) {
     let glass = rgb(30, 44, 70);
     let tyre = rgb(24, 24, 26);
     let dark = scale_rgb(body, 150);
-    let roof = if c.kind == Kind::Police { rgb(20, 20, 30) } else { body };
-    let lower = if c.kind == Kind::Police { rgb(20, 20, 30) } else { dark };
+    let roof = if c.cop_look { rgb(20, 20, 30) } else { body };
+    let lower = if c.cop_look { rgb(20, 20, 30) } else { dark };
     let p = |min: [i32; 3], max: [i32; 3], side: u32, top: u32, lod: bool| BoxPart { min, max, side, top, lod };
     let mut v = [
         p([-42, -30, -88], [42, -12, 88], lower, body, true),
@@ -444,7 +449,7 @@ fn parts(c: &Car, t: u32) -> ([BoxPart; 11], usize) {
         p([0; 3], [0; 3], 0, 0, false),
     ];
     let mut n = 10;
-    if c.kind == Kind::Police {
+    if c.cop_look {
         let flash = (t / 4) & 1 == 0;
         let (r, b) = (rgb(255, 30, 30), rgb(30, 60, 255));
         v[10] = p([-30, -80, -8], [30, -72, 8], if flash { r } else { b }, if flash { b } else { r }, true);
@@ -457,15 +462,10 @@ fn parts(c: &Car, t: u32) -> ([BoxPart; 11], usize) {
 const FACES: [[usize; 4]; 4] = [[5, 4, 7, 6], [0, 1, 2, 3], [1, 5, 3, 7], [4, 0, 6, 2]];
 const TOP: [usize; 4] = [4, 5, 0, 1];
 
-#[inline(never)]
-pub fn draw(v: &View, f: &mut Frame, c: &Car) {
-    let (wx, wz) = (c.wx(), c.wz());
-    if !v.visible([wx, -40, wz], 160) {
-        return;
-    }
-    let tc = v.to_cam([wx, 0, wz]);
-    let far = tc[2] > 2600;
-    let (s, co) = (math::sin(c.draw_yaw), math::cos(c.draw_yaw));
+/// Draw boxes (model space, y up is negative) at camera-space `tc`, turned
+/// by `yaw`, lit by the sun; `far` skips the parts not marked `lod`.
+pub fn draw_boxes(v: &View, f: &mut Frame, tc: [i32; 3], yaw: i32, parts: &[BoxPart], far: bool) {
+    let (s, co) = (math::sin(yaw), math::cos(yaw));
     let obj = Mat([[co, 0, s], [0, 4096, 0], [-s, 0, co]]);
     gte::set_rot(&v.m.mul(&obj));
     gte::set_trans(tc);
@@ -477,8 +477,7 @@ pub fn draw(v: &View, f: &mut Frame, c: &Car) {
     };
     let lights = [lit(s, co), lit(-s, -co), lit(co, -s), lit(-co, s)];
     let top_light = ((170 + (((-sun[1]).max(0) * 90) >> 12)) * v.amb) >> 8;
-    let (ps, n) = parts(c, v.t);
-    for p in &ps[..n] {
+    for p in parts {
         if far && !p.lod {
             continue;
         }
@@ -508,6 +507,19 @@ pub fn draw(v: &View, f: &mut Frame, c: &Car) {
         face(&TOP, p.top, top_light);
     }
     gte::set_rot(&v.m);
+}
+
+#[inline(never)]
+pub fn draw(v: &View, f: &mut Frame, c: &Car) {
+    let (wx, wz) = (c.wx(), c.wz());
+    if !v.visible([wx, -40, wz], 160) {
+        return;
+    }
+    let tc = v.to_cam([wx, 0, wz]);
+    let far = tc[2] > 2600;
+    let (s, co) = (math::sin(c.draw_yaw), math::cos(c.draw_yaw));
+    let (ps, n) = parts(c, v.t);
+    draw_boxes(v, f, tc, c.draw_yaw, &ps[..n], far);
 
     // blob shadow and, at night, headlight beams on the road
     let mut g = [V3::default(); 8];
@@ -532,7 +544,7 @@ pub fn draw(v: &View, f: &mut Frame, c: &Car) {
         f.gquad(OT_DECAL, [sv[4].xy, sv[5].xy, sv[6].xy, sv[7].xy], [beam, beam, 0, 0], Some(ST_ADD));
     }
     // police light glow
-    if c.kind == Kind::Police {
+    if c.cop_look && c.kind != Kind::Parked {
         let top = V3::new(0, -90, 0);
         let r = gte::rtpt(top, top, top);
         if r[0].ok {
