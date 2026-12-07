@@ -717,7 +717,7 @@ impl Spu {
             s.bool(&mut v.needs_decode);
             s.i32(&mut v.last_out);
         }
-        s.vec_u16(&mut self.regs);
+        s.fixed_u16(&mut self.regs);
         snap_sweep(s, &mut self.main_l);
         snap_sweep(s, &mut self.main_r);
         s.i16(&mut self.reverb_out_l);
@@ -738,6 +738,29 @@ impl Spu {
         s.bool(&mut self.reverb_phase);
         s.i32(&mut self.reverb_last.0);
         s.i32(&mut self.reverb_last.1);
+        if s.is_loading() {
+            self.sanitize();
+        }
+    }
+
+    /// Positions from a loaded state brought back into range: a damaged
+    /// state can give wrong sound, but must not crash anything.
+    fn sanitize(&mut self) {
+        let ram = SPU_RAM_SIZE as u32;
+        for v in self.voices.iter_mut() {
+            if v.counter >> 12 >= 28 {
+                v.counter &= 0xFFF; // 28 samples per block (+3 history)
+            }
+            v.addr &= ram - 1;
+        }
+        self.reverb_base = self.reverb_base.min(ram - 8) & !7;
+        if self.reverb_cur < self.reverb_base || self.reverb_cur >= ram {
+            self.reverb_cur = self.reverb_base;
+        }
+        self.reverb_cur &= !1;
+        self.transfer_addr &= (ram - 1) & !1;
+        self.irq_addr &= ram - 1;
+        self.capture_idx &= 0x1FF;
     }
 }
 

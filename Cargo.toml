@@ -1,7 +1,12 @@
 [workspace]
 resolver = "2"
 members = ["core", "formats", "web", "cli"]
-exclude = ["demos"]
+exclude = ["demos", "formats/vendor"]
+
+# a CHD reader that rejects damaged files instead of panicking (see
+# formats/vendor/README.md)
+[patch.crates-io]
+chd = { path = "formats/vendor/chd" }
 
 [profile.release]
 opt-level = 3

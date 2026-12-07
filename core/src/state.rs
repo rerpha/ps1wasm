@@ -165,6 +165,29 @@ impl<'a> Snap<'a> {
         }
     }
 
+    /// A vector whose length is fixed (VRAM, register files, caches): a
+    /// state with any other length is rejected.
+    pub fn fixed_u8(&mut self, v: &mut Vec<u8>) {
+        let len = v.len();
+        self.vec_u8(v);
+        self.check_len(v.len(), len);
+    }
+    pub fn fixed_u16(&mut self, v: &mut Vec<u16>) {
+        let len = v.len();
+        self.vec_u16(v);
+        self.check_len(v.len(), len);
+    }
+    pub fn fixed_u32(&mut self, v: &mut Vec<u32>) {
+        let len = v.len();
+        self.vec_u32(v);
+        self.check_len(v.len(), len);
+    }
+    fn check_len(&mut self, got: usize, want: usize) {
+        if self.is_loading() && got != want {
+            self.error.get_or_insert(format!("fixed vector size mismatch: {} vs {}", got, want));
+        }
+    }
+
     pub fn arr_u32(&mut self, v: &mut [u32]) {
         for x in v.iter_mut() {
             self.u32(x);

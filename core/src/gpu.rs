@@ -1259,7 +1259,7 @@ fn snap_vertex(s: &mut crate::state::Snap, v: &mut Vertex) {
 impl Gpu {
     pub fn snap(&mut self, s: &mut crate::state::Snap) {
         s.tag("GPU ");
-        s.vec_u16(&mut self.vram);
+        s.fixed_u16(&mut self.vram);
         if self.vram.len() != VRAM_W * VRAM_H {
             self.vram.resize(VRAM_W * VRAM_H, 0);
             s.error.get_or_insert("bad VRAM size".into());
@@ -1294,7 +1294,7 @@ impl Gpu {
         s.u64(&mut self.now);
         s.u64(&mut self.busy_until);
         s.u64(&mut self.pixels);
-        s.vec_u16(&mut self.clut_cache);
+        s.fixed_u16(&mut self.clut_cache);
         let mut has = self.clut_key.is_some();
         s.bool(&mut has);
         let mut k = self.clut_key.unwrap_or((0, 0, 0));

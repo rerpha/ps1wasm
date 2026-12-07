@@ -827,8 +827,8 @@ impl Cpu {
             s.u32(r);
         }
         s.u64(&mut self.instructions);
-        s.vec_u32(&mut self.icache_tag);
-        s.vec_u8(&mut self.icache_valid);
+        s.fixed_u32(&mut self.icache_tag);
+        s.fixed_u8(&mut self.icache_valid);
         if self.icache_tag.len() != 256 || self.icache_valid.len() != 256 {
             self.icache_tag.resize(256, u32::MAX);
             self.icache_valid.resize(256, 0);
