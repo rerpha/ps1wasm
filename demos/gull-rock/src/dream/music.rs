@@ -111,7 +111,7 @@ pub fn init() {
 pub fn irq() {
     unsafe {
         TICKS = TICKS.wrapping_add(1);
-        if TICKS % TICKS_PER_STEP == 0 {
+        if TICKS.is_multiple_of(TICKS_PER_STEP) {
             if let Some(s) = core::ptr::replace(core::ptr::addr_of_mut!(SKIP_TO), None) {
                 STEP = s * STEPS_PER_SECTION;
                 for v in 0..22 {
@@ -196,9 +196,9 @@ fn play_step(step: u32) {
         }
     }
     // wind: the noise generator swelling through the storm
-    if sec == 3 && step % STEPS_PER_SECTION == 0 {
+    if sec == 3 && step.is_multiple_of(STEPS_PER_SECTION) {
         spu::play_env(18, I_SILENCE, 0x1000, 0x1800, 0x1800, 0x4A0F, (0x7F << 6) | 0x1C);
-    } else if sec != 3 && step % STEPS_PER_SECTION == 0 {
+    } else if sec != 3 && step.is_multiple_of(STEPS_PER_SECTION) {
         spu::key_off(18);
     }
     // harmony bells: a high answer every other bar

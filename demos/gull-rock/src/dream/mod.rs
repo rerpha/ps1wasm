@@ -570,7 +570,7 @@ fn dawn(f: &mut Frame, t: i32, ticks: u32, hud: &Hud) {
     // the lighthouse, lit by the low sun from the left
     gte::set_light_colors(&Mat([[lerp(0x200, 0x1000, k) as i32, 600, 0], [lerp(0x100, 0x0C00, k) as i32, 800, 0], [0x0300, 1100, 0]]));
     gte::set_ambient(30, 30, 50);
-    gte::set_far_color(((mid & 0xFF)) as i32, ((mid >> 8) & 0xFF) as i32, (mid >> 16) as i32);
+    gte::set_far_color((mid & 0xFF) as i32, ((mid >> 8) & 0xFF) as i32, (mid >> 16) as i32);
     let sun_dir = [-3600, -1400, 1200];
     lighthouse(f, &view, [180, 120, 900], sun_dir, 256 - k);
     // gulls
@@ -636,7 +636,7 @@ fn title(f: &mut Frame, sec: u32, ticks: u32, w: i32) {
     if ticks > 240 * 3 {
         return;
     }
-    let a = if ticks < 60 { ticks * 4 } else if ticks > 600 { (720 - ticks) * 2 } else { 240 } as u32;
+    let a = if ticks < 60 { ticks * 4 } else if ticks > 600 { (720 - ticks) * 2 } else { 240 };
     let [l1, l2] = TITLES[sec as usize];
     let cx = w / 2;
     f.text(cx - 4 * l1.len() as i32, 20, l1, rgb(a, a * 85 / 100, a * 6 / 10));

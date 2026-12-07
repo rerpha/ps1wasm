@@ -103,8 +103,8 @@ impl Player {
             let w = |k: usize| (cap[k / 2] >> ((k & 1) * 16)) as i16 as i32;
             (w(i) + w(256 + i)) / 2
         };
-        for k in 0..128 {
-            self.scope[k] = sample(k * 2) as i16;
+        for (k, s) in self.scope.iter_mut().enumerate() {
+            *s = sample(k * 2) as i16;
         }
         for (b, &bin) in BINS.iter().enumerate() {
             let (mut re, mut im) = (0i32, 0i32);
@@ -365,6 +365,7 @@ impl Player {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn slider(&self, f: &mut Frame, x: i32, y: i32, w: i32, v: i32, max: i32, label: &[u8]) {
         f.text(x, y - 1, label, rgb(170, 180, 200));
         let sx = x + 8 * label.len() as i32 + 4;

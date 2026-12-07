@@ -59,6 +59,7 @@ fn noise(x: i32, y: i32, cell: i32) -> i32 {
 
 /// A smooth hill: `peak` at the centre, nothing beyond radius `r`
 /// (`sx`, `sz` stretch it).
+#[allow(clippy::too_many_arguments)]
 fn bump(x: i32, z: i32, cx: i32, cz: i32, r: i32, peak: i32, sx: i32, sz: i32) -> i32 {
     let (dx, dz) = ((x - cx) as i64 * sx as i64 / 4096, (z - cz) as i64 * sz as i64 / 4096);
     let d2 = (dx * dx + dz * dz) * 4096 / (r as i64 * r as i64);
@@ -408,24 +409,24 @@ impl Game {
     }
 
     /// Dawn to day: (sun direction, sun colour, ambient, far colour, zenith).
-    fn sky(&self) -> ([i32; 3], [i32; 3], [i32; 3], [i32; 3], [i32; 3]) {
+    fn sky(&self) -> [[i32; 3]; 5] {
         let k = self.sun;
         let mix = |a: [i32; 3], b: [i32; 3]| [a[0] + (b[0] - a[0]) * k / 4096, a[1] + (b[1] - a[1]) * k / 4096, a[2] + (b[2] - a[2]) * k / 4096];
         let elev = 100 + 500 * k / 4096; // the sun climbs from the eastern sea
         let az = 1024 - 300 * k / 4096;
         let dir = [cos(elev) * sin(az) / 4096, -sin(elev), cos(elev) * cos(az) / 4096];
-        (
+        [
             dir,
             mix([4300, 2500, 1500], [4200, 4000, 3600]),
             mix([46, 36, 52], [52, 60, 76]),
             mix([236, 150, 120], [176, 204, 228]),
             mix([60, 70, 130], [70, 120, 200]),
-        )
+        ]
     }
 
     fn draw(&self, f: &mut Frame) {
         let v = self.view();
-        let (sun, sun_c, amb, far, zen) = self.sky();
+        let [sun, sun_c, amb, far, zen] = self.sky();
         gte::set_far_color(far[0], far[1], far[2]);
         gte::set_ambient(amb[0], amb[1], amb[2]);
         gte::set_light_colors(&Mat([[sun_c[0], 900, 0], [sun_c[1], 1100, 0], [sun_c[2], 1500, 0]]));
@@ -572,7 +573,7 @@ impl Game {
         let r = STOPS[self.next].ring;
         gte::set_trans(v.rot.apply([r[0] - v.pos[0], r[1] - v.pos[1], r[2] - v.pos[2]]));
         let c = gte::rtps(V3::new(0, 0, 0));
-        let base = gte::rtps(V3::new(0, (ground_y(r[0], r[2]) - r[1]).min(1500) as i32, 0));
+        let base = gte::rtps(V3::new(0, (ground_y(r[0], r[2]) - r[1]).min(1500), 0));
         if !c.ok() {
             return;
         }

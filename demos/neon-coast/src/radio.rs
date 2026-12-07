@@ -302,15 +302,15 @@ fn play_step(song: &Song, step: u32, m: u16) {
     match song.chord_part {
         Chords::Pad => {
             if s == 0 {
-                for k in 0..3 {
-                    play(k, I_PAD, tones[k] + 12, 0x0F00, (k as i32 - 1) * 30, PAD_ENV, m);
+                for (k, &t) in tones.iter().enumerate().take(3) {
+                    play(k, I_PAD, t + 12, 0x0F00, (k as i32 - 1) * 30, PAD_ENV, m);
                 }
             }
         }
         Chords::Marimba(mask) => {
             if on(mask) {
-                for k in 0..3 {
-                    play(k, I_MARIMBA, tones[k] + 12, 0x1000, (k as i32 - 1) * 24, HIT_ENV, m);
+                for (k, &t) in tones.iter().enumerate().take(3) {
+                    play(k, I_MARIMBA, t + 12, 0x1000, (k as i32 - 1) * 24, HIT_ENV, m);
                 }
             }
         }
@@ -318,15 +318,15 @@ fn play_step(song: &Song, step: u32, m: u16) {
             if on(mask) {
                 // a downstroke: the voices a hair apart isn't possible within
                 // one step, so spread them across the stereo field instead
-                for k in 0..4 {
-                    play(k, I_GUITAR, tones[k] + 12, 0x1000, (k as i32 * 2 - 3) * 14, HIT_ENV, m);
+                for (k, &t) in tones.iter().enumerate().take(4) {
+                    play(k, I_GUITAR, t + 12, 0x1000, (k as i32 * 2 - 3) * 14, HIT_ENV, m);
                 }
             }
         }
         Chords::Brass(mask) => {
             if on(mask) {
-                for k in 0..3 {
-                    play(k, I_BRASS, tones[k] + 12, 0x1200, (k as i32 - 1) * 20, HIT_ENV, m);
+                for (k, &t) in tones.iter().enumerate().take(3) {
+                    play(k, I_BRASS, t + 12, 0x1200, (k as i32 - 1) * 20, HIT_ENV, m);
                 }
             }
         }

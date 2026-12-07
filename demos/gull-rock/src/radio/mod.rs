@@ -357,10 +357,10 @@ impl Game {
             VOICE if self.listened[i] > 60 * 6 => self.note(b"ALBATROSS OVERDUE. GALE RISING."),
             MORSE | REPLY => {
                 let k = (st.kind - MORSE) as usize;
-                for c in 0..st.cue_count().min(64) {
+                for (c, heard) in self.heard[k].iter_mut().enumerate().take(st.cue_count().min(64)) {
                     let (t, _) = st.cue(c);
                     if t > before && t <= now {
-                        self.heard[k][c] = true;
+                        *heard = true;
                     }
                 }
                 if st.kind == MORSE {
@@ -542,7 +542,7 @@ impl Game {
                 VOICE => {
                     // the latest caption and the one before it
                     let now = self.stream_t * 1000 / 60;
-                    let cur = (0..st.cue_count()).filter(|&c| st.cue(c).0 <= now).last();
+                    let cur = (0..st.cue_count()).rev().find(|&c| st.cue(c).0 <= now);
                     match cur {
                         Some(c) => ([if c > 0 { st.cue(c - 1).1 } else { b"" }, st.cue(c).1], rgb(200, 220, 255)),
                         None => (st.blurb, rgb(200, 200, 200)),
@@ -585,8 +585,8 @@ impl Game {
                     break;
                 }
             }
-            for w in c..end {
-                line[row][col] = if self.heard[k][w] { st.cue(w).1[0] } else { b'_' };
+            for (w, &heard) in self.heard[k].iter().enumerate().take(end).skip(c) {
+                line[row][col] = if heard { st.cue(w).1[0] } else { b'_' };
                 col += 1;
             }
             col += 1;
@@ -625,9 +625,9 @@ impl Game {
             y += 10;
         }
         y += 6;
-        for i in 0..self.n_notes {
+        for note in &self.notes[..self.n_notes] {
             gfx::text(28, y, b"-", rgb(255, 200, 120));
-            gfx::text(40, y, self.notes[i], ink);
+            gfx::text(40, y, note, ink);
             y += 10;
         }
         gfx::text_c(186, b"TRIANGLE: CLOSE", rgb(150, 140, 120));
@@ -640,7 +640,7 @@ impl Game {
         if t >= 60 && dark > 200 {
             // the storm lantern, swaying as you climb
             let sway = cos((t * 3) as i32) / 16;
-            let f = 150 + (t * 7 % 13) as u32;
+            let f = 150 + (t * 7 % 13);
             gfx::glow(160 + sway, 70, 60, rgb(f / 2, f / 3, f / 8));
             gfx::glow(160 + sway, 70, 10, rgb(f, f * 3 / 4, f / 3));
         }

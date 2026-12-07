@@ -396,7 +396,7 @@ impl Game {
         let c = &self.player;
         let (s, co) = (math::sin(c.yaw), math::cos(c.yaw));
         // the driver's side is the left
-        let (x, z) = (c.wx() - (co * 64 >> 12), c.wz() + (s * 64 >> 12));
+        let (x, z) = (c.wx() - ((co * 64) >> 12), c.wz() + ((s * 64) >> 12));
         let (x, z, _) = world::collide(x, z, 14);
         self.me = Person::player(x * FX, z * FX, c.yaw);
         self.on_foot = true;
@@ -409,8 +409,8 @@ impl Game {
         let dist = |c: &Car| if c.active { math::len2(c.wx() - px, c.wz() - pz) } else { i32::MAX };
         // the nearest car in reach: his own, or someone else's
         let mut best = (dist(&self.player), None);
-        for k in 0..CIVS + COPS {
-            let d = dist(&self.cars[k]);
+        for (k, c) in self.cars.iter().enumerate() {
+            let d = dist(c);
             if d < best.0 {
                 best = (d, Some(k));
             }
@@ -439,7 +439,7 @@ impl Game {
             if was == Kind::Civilian || was == Kind::Police {
                 // the driver gets out and runs
                 let slot = (0..PEDS).find(|&i| !self.peds[i].active).unwrap_or((self.frame as usize) % PEDS);
-                person::eject(&mut self.peds[slot], &mut self.rng, stolen.x - (math::cos(stolen.yaw) * 70 >> 12) * FX, stolen.z + (math::sin(stolen.yaw) * 70 >> 12) * FX);
+                person::eject(&mut self.peds[slot], &mut self.rng, stolen.x - ((math::cos(stolen.yaw) * 70) >> 12) * FX, stolen.z + ((math::sin(stolen.yaw) * 70) >> 12) * FX);
             }
             if cop {
                 self.add_heat(2);
@@ -477,7 +477,7 @@ impl Game {
             if !on {
                 // in from ahead, where the chase camera looks
                 let yaw = if self.on_foot { self.me.yaw } else { self.player.yaw };
-                self.heli = (true, (px + (math::sin(yaw) * 1600 >> 12)) * FX, (pz + (math::cos(yaw) * 1600 >> 12)) * FX);
+                self.heli = (true, (px + ((math::sin(yaw) * 1600) >> 12)) * FX, (pz + ((math::cos(yaw) * 1600) >> 12)) * FX);
                 self.feed(b"@NEONCOAST_SCANNER", b"AIR UNIT JOINING THE PURSUIT.");
                 return;
             }

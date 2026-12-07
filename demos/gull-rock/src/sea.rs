@@ -641,7 +641,7 @@ impl Game {
         let (sx, sy) = (self.x >> 8, (self.y >> 8) - cam);
         if self.panic > 400 {
             // eyes in the dark, blinking
-            let n = ((self.panic - 400) / 120 + 1) as i32;
+            let n = (self.panic - 400) / 120 + 1;
             for k in 0..n {
                 let a = k * 71 + (self.t as i32 / 200) * 37;
                 let d = 64 + (k * 23) % 40;
@@ -696,7 +696,7 @@ impl Game {
 
     fn draw_rock(&self, r: &Rock, cam: i32) {
         let sy = r.y - cam;
-        if sy < -40 || sy > 280 {
+        if !(-40..=280).contains(&sy) {
             return;
         }
         let pt = |k: usize| {

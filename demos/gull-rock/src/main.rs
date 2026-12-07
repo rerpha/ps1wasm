@@ -41,7 +41,10 @@ use psx_rt::gte::{cos, sin};
 use psx_rt::hw::{self, btn};
 use psx_rt::ot::{self, Frame, ST_ADD};
 
-const CHAPTERS: [(&[u8], &[u8], [&[u8]; 3]); 5] = [
+/// A chapter: its title, what you do, and the story card's three lines.
+type Chapter = (&'static [u8], &'static [u8], [&'static [u8]; 3]);
+
+const CHAPTERS: [Chapter; 5] = [
     (
         b"I. THE NIGHT SIGNAL",
         b"TUNE THE RADIO, FIND THE MAYDAY",
