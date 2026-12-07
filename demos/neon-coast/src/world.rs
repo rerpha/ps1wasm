@@ -707,21 +707,24 @@ fn draw_building_far(v: &View, f: &mut Frame, b: &Bld, faces: &[Face; 4], hv: i3
 
 #[inline(never)]
 fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_dist: i32) {
-    if cell_dist > 2400 {
+    if cell_dist > 2400.min(v.fog_far - 600) {
         return;
     }
     let wp = [origin[0] + px, -250, origin[2] + pz];
     if !v.visible(wp, 400) {
         return;
     }
+    // far away: a one-piece trunk, fewer fronds, no shadow
+    let far = v.to_cam(wp)[2] > 1400;
+    let segs = if far { 1 } else { 2 };
     let h = hash(px + origin[0], pz + origin[2], 9);
     let height = 380 + (h % 140) as i32;
     let lean = (h >> 8) as i32 % 4096;
     let (lx, lz) = ((math::sin(lean) * 60) >> 12, (math::cos(lean) * 60) >> 12);
-    // trunk: 2 segments of 4 sides, gently curving
+    // trunk: 2 segments of 4 sides (1 far away), gently curving
     let mut vs = [V3::default(); 12];
-    for k in 0..3 {
-        let t = k as i32;
+    for k in 0..=segs {
+        let t = (k * 2 / segs) as i32;
         let y = -height * t / 2;
         let off = t * t * 2; // curve
         let r = 14 - t * 3;
@@ -732,12 +735,13 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
         vs[k * 4 + 3] = V3::new(cx - r, y, cz + r);
     }
     let mut sv = [SV::default(); 12];
-    gte::project(&vs, &mut sv);
-    if sv.iter().any(|p| p.z < 120) {
+    let n = (segs + 1) * 4;
+    gte::project(&vs[..n], &mut sv[..n]);
+    if sv[..n].iter().any(|p| p.z < 120) {
         return;
     }
     let bark = [rgb(140, 100, 64), rgb(110, 76, 48)];
-    for k in 0..2 {
+    for k in 0..segs {
         for s in 0..4 {
             let a = k * 4 + s;
             let b = k * 4 + (s + 1) % 4;
@@ -753,10 +757,10 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
         }
     }
     // fronds
-    let top = vs[8];
+    let top = vs[segs * 4];
     let (tx, ty, tz) = (top.x as i32, top.y as i32, top.z as i32);
     let mut fv = [V3::default(); 18];
-    let nf = 6;
+    let nf = if far { 4 } else { 6 };
     for k in 0..nf {
         let a = (h as i32 >> 3) + k as i32 * 4096 / nf as i32;
         let (s, c) = (math::sin(a), math::cos(a));
@@ -791,7 +795,7 @@ fn draw_palm(v: &View, f: &mut Frame, origin: [i32; 3], px: i32, pz: i32, cell_d
         }
     }
     // soft blob shadow
-    if v.amb > 120 {
+    if v.amb > 120 && !far {
         let k = (v.amb - 120) / 2;
         let sc = rgb(k as u32, k as u32, k as u32);
         let r = 90;

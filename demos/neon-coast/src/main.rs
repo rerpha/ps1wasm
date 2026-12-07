@@ -51,16 +51,13 @@ pub extern "C" fn rust_main() -> ! {
     hw::vsync();
     let mut first = true;
     let mut flip = hw::lines();
-    // game logic runs in fixed 1/30 s ticks (two video frames = 526 lines),
-    // however long rendering takes
-    let mut ticks = 1;
-    let mut acc = 0;
+    // one game tick (1/30 s) per frame shown: a frame that runs long
+    // shows as a moment's slowdown, never a jump (catching up with extra
+    // ticks moved everything in a lurch, and made the next frame slower)
     loop {
         let t0 = hw::lines();
         let pad = hw::read_pad();
-        for _ in 0..ticks.clamp(1, 3) {
-            game.update(&pad);
-        }
+        game.update(&pad);
         f.begin();
         game.render(&mut f);
         let cpu = (hw::lines().wrapping_sub(t0) & 0xFFFF) * 10 / 263;
@@ -80,11 +77,7 @@ pub extern "C" fn rust_main() -> ! {
         // 30 fps: flip on the first VBlank at least ~two frames after the last
         while hw::lines().wrapping_sub(flip) & 0xFFFF < 2 * 263 - 40 {}
         hw::vsync();
-        let now = hw::lines();
-        acc += now.wrapping_sub(flip) & 0xFFFF;
-        flip = now;
-        ticks = (acc + 60) / 526;
-        acc = acc.saturating_sub(ticks * 526);
+        flip = hw::lines();
         hw::display_at((f.buf as u32 ^ 1) * 240);
         if first {
             hw::display_on(true);

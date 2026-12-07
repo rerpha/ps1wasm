@@ -39,18 +39,23 @@ pub fn cos(a: i32) -> i32 {
 }
 
 pub fn isqrt(v: u32) -> u32 {
-    if v == 0 {
-        return 0;
+    // bit by bit: shifts and adds only (a division costs ~36 cycles on
+    // the R3000, and Newton's method needs one per step)
+    let (mut rem, mut root) = (v, 0u32);
+    let mut bit = 1u32 << 30;
+    while bit > rem {
+        bit >>= 2;
     }
-    let mut x = v;
-    let mut y = x.div_ceil(2);
-    let mut guard = 0;
-    while y < x && guard < 40 {
-        x = y;
-        y = (x + v / x) / 2;
-        guard += 1;
+    while bit != 0 {
+        if rem >= root + bit {
+            rem -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
     }
-    x
+    root
 }
 
 /// Length of a 2D vector (any i32 inputs; exact below 32768 per axis).

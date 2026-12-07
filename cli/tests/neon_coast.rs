@@ -171,13 +171,16 @@ fn crashing_damages_the_car() {
     let mut p = boot();
     start(&mut p, START);
     let fresh = condition(&p);
-    // flat out, then a swerve left into the buildings
-    p.set_buttons(0, CROSS);
-    frames(&mut p, 80);
-    p.set_buttons(0, CROSS | LEFT);
-    frames(&mut p, 20);
-    p.set_buttons(0, CROSS);
-    frames(&mut p, 200);
+    // flat out, swerving left every so often, until something is hit
+    for _ in 0..8 {
+        p.set_buttons(0, CROSS);
+        frames(&mut p, 80);
+        p.set_buttons(0, CROSS | LEFT);
+        frames(&mut p, 20);
+        if condition(&p) < fresh {
+            break;
+        }
+    }
     p.set_buttons(0, 0);
     frames(&mut p, 4);
     let after = condition(&p);

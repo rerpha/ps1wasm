@@ -259,6 +259,9 @@ pub struct Game {
     big_timer: i32,
     pub perf_polys: u32,
     pub perf_vbl: u32,
+    /// Draw distance (0..256), eased down when frames run long and back up
+    /// when there's time to spare: the fog hides where the city ends.
+    detail: i32,
     /// CLUT parameters for this frame (uploaded once the GPU is idle).
     pub clut: (i32, i32, u32),
     pub phase: [u32; 4],
@@ -331,6 +334,7 @@ impl Game {
             big_timer: 0,
             perf_polys: 0,
             perf_vbl: 0,
+            detail: 256,
             clut: (256, 0, 0),
             phase: [0; 4],
         };
@@ -1287,6 +1291,10 @@ impl Game {
     // ------------------------------------------------------------ render
 
     pub fn render(&mut self, f: &mut Frame) {
+        // a frame takes two video frames (20 tenths); keep clear of that
+        self.detail = if self.perf_vbl > 17 { (self.detail - 48).max(0) } else if self.perf_vbl < 13 { (self.detail + 6).min(256) } else { self.detail };
+        self.view.fog_far = 3000 + self.detail * 1000 / 256;
+        self.view.fog_near = self.view.fog_far - 2000;
         self.camera();
         let skyc = sky::apply(&mut self.view, self.tod);
         let v = &self.view;
