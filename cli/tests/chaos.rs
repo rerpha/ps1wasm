@@ -61,7 +61,7 @@ fn chaos(seed: u64, with_disc: bool) {
     }
     p.load_exe_now(&demo_exe()).unwrap();
     let ports = ports();
-    for round in 0..300 {
+    for round in 0..300u32 {
         for _ in 0..40 {
             let addr = r.pick(&ports);
             let size = r.pick(&[Size::Byte, Size::Half, Size::Word]);
@@ -70,14 +70,14 @@ fn chaos(seed: u64, with_disc: bool) {
                 Size::Half => addr & !1,
                 Size::Byte => addr,
             };
-            if r.next() % 3 == 0 {
+            if r.next().is_multiple_of(3) {
                 let _ = p.bus.read(addr, size);
             } else {
                 p.bus.write(addr, value(&mut r), size);
             }
         }
         // sometimes a burst into one port (GP0 packets, MDEC data, FIFOs)
-        if r.next() % 4 == 0 {
+        if r.next().is_multiple_of(4) {
             let addr = r.pick(&[0x1F80_1810, 0x1F80_1820, 0x1F80_1802, 0x1F80_1DA8]);
             for _ in 0..r.next() % 64 {
                 let size = if addr == 0x1F80_1802 { Size::Byte } else if addr == 0x1F80_1DA8 { Size::Half } else { Size::Word };
@@ -85,7 +85,7 @@ fn chaos(seed: u64, with_disc: bool) {
             }
         }
         // a CD-ROM command with random parameters (index 0: params, command)
-        if with_disc && r.next() % 3 == 0 {
+        if with_disc && r.next().is_multiple_of(3) {
             p.bus.write(0x1F80_1800, 0, Size::Byte);
             for _ in 0..r.next() % 6 {
                 p.bus.write(0x1F80_1802, value(&mut r) & 0xFF, Size::Byte);
@@ -96,7 +96,7 @@ fn chaos(seed: u64, with_disc: bool) {
         for _ in 0..(r.next() % 20_000) {
             p.step();
         }
-        if round % 50 == 0 {
+        if round.is_multiple_of(50) {
             let mut buf = vec![];
             p.render(&mut buf);
             let mut a = vec![];
@@ -111,7 +111,7 @@ fn chaos(seed: u64, with_disc: bool) {
 fn random_io_never_panics() {
     let seeds: u64 = std::env::var("CHAOS_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(48);
     for seed in 1..=seeds {
-        chaos(seed * 0x9E37_79B9, seed % 2 == 0);
+        chaos(seed * 0x9E37_79B9, seed.is_multiple_of(2));
     }
 }
 

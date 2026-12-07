@@ -34,7 +34,7 @@ fn mutate(r: &mut Rng, v: &[u8]) -> Vec<u8> {
         0 => {
             // flip a few bytes, biased to the header
             for _ in 0..1 + r.below(8) {
-                let n = v.len().min(if r.next() % 2 == 0 { 256 } else { usize::MAX });
+                let n = v.len().min(if r.next().is_multiple_of(2) { 256 } else { usize::MAX });
                 if n > 0 {
                     let i = r.below(n);
                     v[i] ^= 1 << (r.next() % 8);
@@ -108,7 +108,7 @@ fn hostile_files_are_rejected_without_panicking() {
         }
         // raw images of any size
         let raw = mutate(&mut r, &bin);
-        if let Ok(d) = Disc::from_single(raw.len() as u64, r.next() % 2 == 0, Box::new(MemReader(vec![raw]))) {
+        if let Ok(d) = Disc::from_single(raw.len() as u64, r.next().is_multiple_of(2), Box::new(MemReader(vec![raw]))) {
             exercise(d);
         }
         // containers
@@ -132,7 +132,7 @@ fn hostile_files_are_rejected_without_panicking() {
         let e = mutate(&mut r, &exe);
         let _ = ps1wasm_core::parse_exe(&e);
         let mut m = Psx::new();
-        if m.load_exe_now(&e).is_ok() && round % 10 == 0 {
+        if m.load_exe_now(&e).is_ok() && round.is_multiple_of(10) {
             m.run_frame();
         }
         let mut m = Psx::new();
@@ -193,16 +193,16 @@ fn damaged_save_states_never_panic() {
             .filter(|&t| t + 8 < v.len())
             .collect();
         for _ in 0..1 + r.below(6) {
-            let i = if r.next() % 4 == 0 || tags.is_empty() {
+            let i = if r.next().is_multiple_of(4) || tags.is_empty() {
                 r.below(v.len())
             } else {
                 let t = tags[r.below(tags.len())] + 4;
                 // skip the bulk images that follow some tags (RAM, VRAM)
-                let window = if r.next() % 2 == 0 { 64 } else { 4096 };
+                let window = if r.next().is_multiple_of(2) { 64 } else { 4096 };
                 (t + r.below(window)).min(v.len() - 1)
             };
             v[i] ^= 1 << (r.next() % 8);
-            if r.next() % 4 == 0 && i + 4 <= v.len() {
+            if r.next().is_multiple_of(4) && i + 4 <= v.len() {
                 let x: u32 = [0, 0xFFFF_FFFF, 0x8000_0000, 0x7FFF_FFFF, r.next()][r.below(5)];
                 v[i..i + 4].copy_from_slice(&x.to_le_bytes());
             }
